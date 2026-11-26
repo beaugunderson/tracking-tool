@@ -33,7 +33,10 @@ import { isBoolean, isNaN, isString, map, maxBy, minBy, zipObject } from 'lodash
 import { MENTAL_HEALTH_INTERVENTION_NAMES as MENTAL_HEALTH_INTERVENTION_NAMES_ARRAY } from '../patient-interventions';
 
 const MENTAL_HEALTH_INTERVENTION_SET = new Set(MENTAL_HEALTH_INTERVENTION_NAMES_ARRAY);
+import { chartView, encounterRow } from './encounter-table';
+import { loadEncounterRows } from './duckdb';
 import { monthRange, monthTicks, monthTitle, showValueLabels } from './month-axis';
+import { MosaicPlot, type VgApi } from './MosaicPlot';
 import { OTHER_ENCOUNTER_OPTIONS } from '../forms/OtherEncounterForm';
 import { PageLoader } from '../components/PageLoader';
 import { transform } from './load-encounters';
@@ -122,6 +125,7 @@ interface ReportState {
   loadError?: string | null;
   loadProgress?: ReportProgress | null;
   loadStartTime?: number;
+  mosaicVersion?: number;
   // screenshotData?: string;
   windowWidth?: number;
 }
@@ -154,7 +158,8 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
         this.setState({ loadProgress }),
       );
       log.debug(`InteractiveReport: loaded ${encounters.length} encounters`);
-      this.setState({ encounters, loadProgress: null }, async () => this.renderCharts());
+      // componentDidUpdate draws the charts once the encounters are in state
+      this.setState({ encounters, loadProgress: null });
     } catch (err) {
       this.setState({ loadError: err instanceof Error ? err.message : String(err) });
     }
@@ -281,6 +286,20 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     }
 
     log.debug('end filtering encounters');
+
+    await loadEncounterRows(
+      filteredEncounters.map((encounter) =>
+        encounterRow(encounter, {
+          mentalHealthInterventions: MENTAL_HEALTH_INTERVENTION_SET,
+          otherCategoryNames: OTHER_FIELD_MAPPING,
+          socialWorkerName: usernameToName,
+          individualUsername:
+            audience === ReportAudience.INDIVIDUAL || forceIndividualView ? username : undefined,
+          hideDocumentationAndCareCoordination,
+        }),
+      ),
+    );
+    this.setState((state) => ({ mosaicVersion: (state.mosaicVersion ?? 0) + 1 }));
 
     const ndx = crossfilter(filteredEncounters);
 
@@ -1021,6 +1040,24 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     log.debug('end renderCharts()');
   }
 
+  buildClinicChart = (vg: VgApi) => {
+    const selection = vg.Selection.crossfilter();
+
+    return vg.plot(
+      vg.barX(vg.from(chartView('clinic'), { filterBy: selection }), {
+        x: vg.count(),
+        y: 'clinic',
+        fill: '#6baed6',
+        sort: { y: '-x' },
+      }),
+      vg.toggleY({ as: selection }),
+      vg.width((this.state.windowWidth - 100) / 3),
+      vg.height(600),
+      vg.marginLeft(220),
+      vg.yLabel(null),
+    );
+  };
+
   print = () => window.print();
 
   handleDateFromChange = (_e: React.SyntheticEvent, data: { value: string }) =>
@@ -1251,6 +1288,13 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
             <strong>Encounters per Clinic</strong>
             <div className="clear" />
           </div>
+
+          {this.state.mosaicVersion && (
+            <div className="mosaic-chart" id="mosaic-clinic-chart">
+              <strong>Encounters per Clinic (Mosaic)</strong>
+              <MosaicPlot build={this.buildClinicChart} key={this.state.mosaicVersion} />
+            </div>
+          )}
 
           <div id="user-chart">
             <strong>

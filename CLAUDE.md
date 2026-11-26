@@ -39,6 +39,8 @@ pnpm dist-mac       # build + package macOS
 pnpm dist-win       # package Windows (CI)
 ```
 
+- `TRACKING_TOOL_NO_QUIT_PROMPT=1` skips the "Are you sure you want to quit?" dialog; set it when driving the app with Playwright's `_electron`, or closing it hangs.
+
 ## Project Structure
 
 - `src/renderer/src/App.tsx` - Main app component, page routing (enum-based, no router), encounter list
@@ -83,6 +85,7 @@ pnpm dist-win       # package Windows (CI)
 ## Data Storage
 
 NeDB stores data as JSON files on a shared network drive:
+
 ```
 <root>/
   tracking-tool-root.txt   # sentinel file to validate directory
