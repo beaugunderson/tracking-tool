@@ -2,6 +2,18 @@ div.mosaic-chart {
   float: left;
 }
 
+.mosaic-plot-host {
+  position: relative;
+}
+
+/* a rebuilt chart draws out of sight, then replaces the old one */
+.mosaic-plot-pending {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+}
+
 /* labels sit on top of the bars; let clicks through to the bar underneath */
 .mosaic-chart svg text {
   pointer-events: none;

@@ -546,7 +546,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     return (
       <div className="mosaic-chart" id={id}>
         <strong>{title}</strong>
-        <MosaicPlot build={build} key={[this.state.version, ...rebuildOn].join('-')} />
+        <MosaicPlot build={build} version={[this.state.version, ...rebuildOn].join('-')} />
       </div>
     );
   }
@@ -636,7 +636,8 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
         {version > 0 && (
           <>
-            <Stats filters={this.filters} key={version} />
+            {/* not keyed by version: the previous totals stay up until the new ones arrive */}
+            <Stats filters={this.filters} />
 
             <br />
 
