@@ -298,13 +298,12 @@ export interface ColumnChartOptions {
   /** Every category, in axis order, so empty ones keep their slot. */
   domain: (string | number)[];
   tickFormat: (value: string | number) => string;
-  yLabel: string;
   measure?: Measure;
 }
 
 /** Vertical bars over a fixed set of categories, with the value above each bar. */
 export function columnChart(vg: VgApi, options: ColumnChartOptions) {
-  const { key, column, filters, width, height, domain, tickFormat, yLabel } = options;
+  const { key, column, filters, width, height, domain, tickFormat } = options;
   const value = () => measure(vg, options.measure ?? 'encounters');
   const selection = filters.chart(key);
 
@@ -328,8 +327,8 @@ export function columnChart(vg: VgApi, options: ColumnChartOptions) {
     vg.xDomain(domain),
     vg.xTickFormat(tickFormat),
     vg.xLabel(null),
-    vg.yLabel(yLabel),
-    vg.yLabelAnchor('top'),
+    // the chart title says what the bars count
+    vg.yLabel(null),
     vg.yGrid(true),
     vg.yTicks(5),
     vg.yNice(true),
@@ -417,8 +416,7 @@ export function monthChart(vg: VgApi, options: MonthChartOptions) {
     vg.xTicks(ticks.map((tick) => tickDate(tick.key))),
     vg.xTickFormat((date: Date) => labels.get(monthKeyOf(date)) ?? ''),
     vg.xLabel(null),
-    vg.yLabel(options.measure === 'hours' ? 'Hours' : 'Encounters'),
-    vg.yLabelAnchor('top'),
+    vg.yLabel(null),
     vg.yGrid(true),
     vg.yTicks(5),
     vg.yNice(true),
