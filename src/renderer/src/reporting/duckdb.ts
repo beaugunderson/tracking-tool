@@ -59,6 +59,11 @@ export function loadEncounterRows(rows: EncounterRow[]): Promise<void> {
     await coordinator.exec(createEncounterTableSql(ROWS_FILE));
     await coordinator.exec(createChartViewsSql());
     await db.dropFile(ROWS_FILE);
+
+    // A chart built from the previous load can still query while the table is replaced, and
+    // its cached result would answer the same SQL after the reload. Queries run in order, so
+    // anything cached before this point read the old table.
+    coordinator.clear({ clients: false, cache: true });
   });
 
   pendingLoad = load.catch(() => undefined);

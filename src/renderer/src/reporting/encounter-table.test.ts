@@ -106,6 +106,17 @@ it('leaves patient-only columns NULL for an Other encounter', () => {
   });
 });
 
+it('counts every intervention, and none for encounter types without them', () => {
+  expect(row(patient()).intervention_count).toBe(4);
+  expect(row(other()).intervention_count).toBe(0);
+});
+
+it('marks whether the primary provider is current', () => {
+  expect(row(patient({ md: ['Alassas, Mohamed'] })).current_provider).toBe(true);
+  expect(row(patient({ md: ['Agena, Joanna'] })).current_provider).toBe(false);
+  expect(row(other()).current_provider).toBeNull();
+});
+
 it('uses NULL for a missing MRN instead of a placeholder', () => {
   expect(row(patient({ mrn: '', providenceMrn: '' })).mrn).toBeNull();
   expect(row(patient({ mrn: '', providenceMrn: '6001' })).mrn).toBe('6001');

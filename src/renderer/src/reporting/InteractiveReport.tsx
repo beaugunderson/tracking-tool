@@ -1,7 +1,16 @@
 import './InteractiveReport.css';
 import React from 'react';
 import { Button, Checkbox, Input } from 'semantic-ui-react';
-import { columnChart, monthChart, monthKeyOf, ReportFilters, rowChart } from './mosaic-charts';
+import { clausePoint } from '@uwdata/mosaic-core';
+import {
+  columnChart,
+  type Measure,
+  monthChart,
+  monthKeyOf,
+  ReportFilters,
+  rowChart,
+} from './mosaic-charts';
+import { CURRENT_PROVIDER_VIEW } from './encounter-table';
 import { format as d3Format } from 'd3';
 import {
   type EncounterRow,
@@ -10,7 +19,7 @@ import {
   TIME_BIN_MAX,
   TIME_BIN_WIDTH,
 } from './encounter-table';
-import { format, isWithinInterval, parse } from 'date-fns';
+import { format, isWithinInterval, parse, subYears } from 'date-fns';
 import { formatTotal, ReportStats, useTotals } from './ReportStats';
 import { loadEncounterRows } from './duckdb';
 import { map, maxBy, minBy, zipObject } from 'lodash';
@@ -81,9 +90,7 @@ const CHART_KEYS = [
   'age_bucket',
   'diagnosis_type',
   'stage',
-  'transplant',
   'encounter_type',
-  'english_proficiency',
   'other_category',
   'other_category_hours',
   'doctor',
@@ -120,7 +127,24 @@ interface ReportState {
   /** Bumped whenever the table reloads or filters reset, which rebuilds every chart. */
   version: number;
   windowWidth?: number;
+  /** What the month and weekday charts count. */
+  timeMeasure: Measure;
+  transplantOnly: boolean;
+  englishProficiencyOnly: boolean;
+  currentProvidersOnly: boolean;
 }
+
+/** Identify the checkbox filters' clauses, so each checkbox replaces its own. */
+const TRANSPLANT_FILTER = {};
+const ENGLISH_PROFICIENCY_FILTER = {};
+
+const TIME_MEASURES: [Measure, string][] = [
+  ['encounters', 'Encounters'],
+  ['hours', 'Hours'],
+  ['patients', 'Patients'],
+];
+
+const YEARS_SHOWN_BY_DEFAULT = 5;
 
 function countCategories(rows: EncounterRow[]): ReportState['categoryCounts'] {
   const values = new Map<keyof EncounterRow, Set<unknown>>();
@@ -145,6 +169,37 @@ function countCategories(rows: EncounterRow[]): ReportState['categoryCounts'] {
   return Object.fromEntries([...values].map(([column, set]) => [column, set.size]));
 }
 
+/** The first and last encounter dates, as 'yyyy-MM-dd'. */
+function encounterDateRange(encounters: TransformedEncounter[]) {
+  const first = minBy(encounters, (encounter) => encounter.parsedEncounterDate.getTime());
+  const last = maxBy(encounters, (encounter) => encounter.parsedEncounterDate.getTime());
+
+  if (!first || !last) {
+    return { first: '', last: '' };
+  }
+
+  return {
+    first: format(first.parsedEncounterDate, 'yyyy-MM-dd'),
+    last: format(last.parsedEncounterDate, 'yyyy-MM-dd'),
+  };
+}
+
+/** The last five years of data; "All dates" widens it to everything. */
+export function defaultDates(encounters: TransformedEncounter[]) {
+  const { first, last } = encounterDateRange(encounters);
+
+  if (!first || !last) {
+    return { dateFrom: '', dateTo: '' };
+  }
+
+  const recent = format(
+    subYears(parse(last, 'yyyy-MM-dd', new Date()), YEARS_SHOWN_BY_DEFAULT),
+    'yyyy-MM-dd',
+  );
+
+  return { dateFrom: recent > first ? recent : first, dateTo: last };
+}
+
 /** The intervention technique total; a function component so it can use the totals hook. */
 function TechniqueTotal({ filters }: { filters: ReportFilters }) {
   return <>{formatTotal(useTotals(filters)?.interventionTechniques)}</>;
@@ -157,24 +212,47 @@ function Stats({ filters }: { filters: ReportFilters }) {
 export class InteractiveReport extends React.Component<ReportProps, ReportState> {
   state: ReportState = {
     categoryCounts: {},
+    currentProvidersOnly: false,
     dateFrom: '',
     dateTo: '',
+    englishProficiencyOnly: false,
     filterDocumentationTasks: false,
     forceIndividualView: false,
     hideDocumentationAndCareCoordination: false,
     monthReadout: '',
     months: [],
+    timeMeasure: 'encounters',
+    transplantOnly: false,
     version: 0,
   };
 
   filters = new ReportFilters(CHART_KEYS);
+
+  /** Replaces every chart filter, keeping the checkbox filters that are on. */
+  resetFilters() {
+    this.filters = new ReportFilters(CHART_KEYS);
+    this.applyCheckboxFilters(this.state);
+  }
+
+  applyCheckboxFilters({ transplantOnly, englishProficiencyOnly }: ReportState) {
+    this.filters.crossfilter.update(
+      clausePoint('transplant', transplantOnly ? 'Transplant patient' : undefined, {
+        source: TRANSPLANT_FILTER,
+      }),
+    );
+    this.filters.crossfilter.update(
+      clausePoint('english_proficiency', englishProficiencyOnly ? 'LEP' : undefined, {
+        source: ENGLISH_PROFICIENCY_FILTER,
+      }),
+    );
+  }
 
   /**
    * Redraws the charts at the new width without reloading the data. Chart filters are
    * cleared: each filter names the chart that made it, and that chart is replaced.
    */
   resize = () => {
-    this.filters = new ReportFilters(CHART_KEYS);
+    this.resetFilters();
     this.setState((state) => ({
       windowWidth: window.innerWidth,
       version: state.version > 0 ? state.version + 1 : 0,
@@ -182,8 +260,38 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
   };
 
   handleReset = () => {
-    this.filters = new ReportFilters(CHART_KEYS);
+    this.resetFilters();
     this.setState((state) => ({ version: state.version + 1 }));
+  };
+
+  handleTransplantOnlyChange = () =>
+    this.setState(
+      (state) => ({ transplantOnly: !state.transplantOnly }),
+      () => this.applyCheckboxFilters(this.state),
+    );
+
+  handleEnglishProficiencyOnlyChange = () =>
+    this.setState(
+      (state) => ({ englishProficiencyOnly: !state.englishProficiencyOnly }),
+      () => this.applyCheckboxFilters(this.state),
+    );
+
+  /** Switches what the month and weekday charts count; their own filters are cleared. */
+  handleTimeMeasureChange = (timeMeasure: Measure) => {
+    this.filters.chart('month').reset();
+    this.filters.chart('weekday').reset();
+    this.setState({ timeMeasure });
+  };
+
+  handleCurrentProvidersOnlyChange = () => {
+    this.filters.chart('doctor').reset();
+    this.setState((state) => ({ currentProvidersOnly: !state.currentProvidersOnly }));
+  };
+
+  /** Shows every encounter's date instead of the default recent range. */
+  handleAllDates = () => {
+    const { first, last } = encounterDateRange(this.state.encounters ?? []);
+    this.setState({ dateFrom: first, dateTo: last });
   };
 
   async componentDidMount() {
@@ -198,8 +306,8 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
         this.setState({ loadProgress }),
       );
       log.debug(`InteractiveReport: loaded ${encounters.length} encounters`);
-      // componentDidUpdate loads the charts once the encounters are in state
-      this.setState({ encounters, loadProgress: null });
+      // componentDidUpdate loads the charts once the encounters and dates are in state
+      this.setState({ encounters, loadProgress: null, ...defaultDates(encounters) });
     } catch (err) {
       this.setState({ loadError: err instanceof Error ? err.message : String(err) });
     }
@@ -210,29 +318,6 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
   }
 
   async componentDidUpdate(_prevProps: ReportProps, prevState: ReportState) {
-    if (
-      this.state.encounters &&
-      !prevState.dateFrom &&
-      !prevState.dateTo &&
-      !this.state.dateFrom &&
-      !this.state.dateTo
-    ) {
-      const firstEncounter = minBy(this.state.encounters, (encounter) =>
-        encounter.parsedEncounterDate.getTime(),
-      );
-
-      const lastEncounter = maxBy(this.state.encounters, (encounter) =>
-        encounter.parsedEncounterDate.getTime(),
-      );
-
-      if (firstEncounter && lastEncounter) {
-        this.setState({
-          dateFrom: format(firstEncounter.parsedEncounterDate, 'yyyy-MM-dd'),
-          dateTo: format(lastEncounter.parsedEncounterDate, 'yyyy-MM-dd'),
-        });
-      }
-    }
-
     if (
       this.state.encounters !== prevState.encounters ||
       this.state.hideDocumentationAndCareCoordination !==
@@ -306,7 +391,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     const months =
       monthKeys.length > 0 ? monthRange(monthKeys[0], monthKeys[monthKeys.length - 1]) : [];
 
-    this.filters = new ReportFilters(CHART_KEYS);
+    this.resetFilters();
     this.setState((state) => ({
       categoryCounts: countCategories(rows),
       months,
@@ -351,6 +436,8 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
   }
 
   buildMonthChart = (vg: VgApi) => {
+    // the chart is rebuilt when the measure changes, so its readout keeps this one
+    const measure = this.state.timeMeasure;
     const element = monthChart(vg, {
       key: 'month',
       filters: this.filters,
@@ -359,6 +446,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       months: this.state.months,
       marginLeft: MONTH_MARGIN_LEFT,
       marginRight: MONTH_MARGIN_RIGHT,
+      measure,
     });
 
     // Bars are too narrow for a value label over several years, so the month under the
@@ -383,7 +471,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       const index = bars.columns.x1.findIndex((start) => monthKeyOf(start as Date) === month);
       const value = index === -1 ? 0 : Number(bars.columns.y[index]);
       this.setState({
-        monthReadout: `${monthTitle(month)}: ${d3Format(',')(value)} encounters`,
+        monthReadout: `${monthTitle(month)}: ${d3Format(',')(value)} ${measure}`,
       });
     });
     element.addEventListener('pointerleave', () => this.setState({ monthReadout: '' }));
@@ -400,7 +488,8 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       height: 200,
       domain: WEEKDAYS,
       tickFormat: (day) => 'MTWTF'[Number(day) - 1],
-      yLabel: 'Encounters',
+      yLabel: TIME_MEASURES.find(([measure]) => measure === this.state.timeMeasure)![1],
+      measure: this.state.timeMeasure,
     });
 
   buildInterventionsPerEncounterChart = (vg: VgApi) =>
@@ -413,7 +502,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       domain: INTERVENTION_BUCKETS,
       tickFormat: (count) =>
         Number(count) === MAX_INTERVENTIONS_BUCKET ? `${MAX_INTERVENTIONS_BUCKET}+` : `${count}`,
-      yLabel: 'Entries',
+      yLabel: 'Encounters',
     });
 
   buildTimeChart = (vg: VgApi) =>
@@ -426,7 +515,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       domain: TIME_BUCKETS,
       tickFormat: (minutes) =>
         Number(minutes) === TIME_BIN_MAX - TIME_BIN_WIDTH ? `${minutes}+` : `${minutes}`,
-      yLabel: 'Entries',
+      yLabel: 'Encounters',
     });
 
   row(
@@ -447,11 +536,17 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       });
   }
 
-  renderChart(id: string, title: React.ReactNode, build: (vg: VgApi) => Element) {
+  /** `rebuildOn` lists values that, when they change, redraw this chart. */
+  renderChart(
+    id: string,
+    title: React.ReactNode,
+    build: (vg: VgApi) => Element,
+    rebuildOn: unknown[] = [],
+  ) {
     return (
       <div className="mosaic-chart" id={id}>
         <strong>{title}</strong>
-        <MosaicPlot build={build} key={this.state.version} />
+        <MosaicPlot build={build} key={[this.state.version, ...rebuildOn].join('-')} />
       </div>
     );
   }
@@ -481,17 +576,11 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
     const placesRow: (keyof EncounterRow)[] = ['location', 'clinic', 'social_worker'];
     const testsRow: (keyof EncounterRow)[] = ['tests', 'phq', 'gad', 'moca'];
-    const patientsRow: (keyof EncounterRow)[] = [
-      'age_bucket',
-      'diagnosis_type',
-      'stage',
-      'transplant',
-    ];
-    const typesRow: (keyof EncounterRow)[] = [
-      'encounter_type',
-      'english_proficiency',
-      'other_category',
-    ];
+    const patientsRow: (keyof EncounterRow)[] = ['age_bucket', 'diagnosis_type', 'stage'];
+    const typesRow: (keyof EncounterRow)[] = ['encounter_type', 'other_category'];
+    const { currentProvidersOnly, englishProficiencyOnly, timeMeasure, transplantOnly } =
+      this.state;
+    const timeMeasureName = TIME_MEASURES.find(([measure]) => measure === timeMeasure)![1];
 
     return (
       <div className={hideSocialWorkers ? 'hide-social-workers' : ''}>
@@ -514,9 +603,13 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
             value={dateTo}
           />
 
+          <Button className="all-dates" onClick={this.handleAllDates} size="small">
+            All dates
+          </Button>
+
           <Checkbox
             checked={filterDocumentationTasks}
-            label="Filter Documentation"
+            label="Filter documentation-only encounters"
             onChange={this.handleFilterDocumentationTasksChange}
           />
 
@@ -529,9 +622,15 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
           )}
 
           <Checkbox
-            checked={hideDocumentationAndCareCoordination}
-            label="Hide Documentation and Care Coordination"
-            onChange={this.handleHideDocumentationAndCareCoordinationChange}
+            checked={transplantOnly}
+            label="Transplant patients only"
+            onChange={this.handleTransplantOnlyChange}
+          />
+
+          <Checkbox
+            checked={englishProficiencyOnly}
+            label="LEP patients only"
+            onChange={this.handleEnglishProficiencyOnlyChange}
           />
         </div>
 
@@ -547,45 +646,43 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
             <br />
 
+            <Button.Group className="time-measure" size="mini">
+              {TIME_MEASURES.map(([measure, name]) => (
+                <Button
+                  active={measure === timeMeasure}
+                  key={measure}
+                  // eslint-disable-next-line react-perf/jsx-no-new-function-as-prop -- three buttons
+                  onClick={() => this.handleTimeMeasureChange(measure)}
+                >
+                  {name}
+                </Button>
+              ))}
+            </Button.Group>
+
             {this.renderChart(
               'encounter-date-chart',
               <>
-                Encounters by Month
+                {timeMeasureName} by Month
                 <span className="chart-hover-readout">{this.state.monthReadout}</span>
               </>,
               this.buildMonthChart,
+              [timeMeasure],
             )}
 
             <div className="clear" />
 
-            {this.renderChart('weekday-chart', 'Encounters by Weekday', this.buildWeekdayChart)}
+            {this.renderChart(
+              'weekday-chart',
+              `${timeMeasureName} by Weekday`,
+              this.buildWeekdayChart,
+              [timeMeasure],
+            )}
             {this.renderChart(
               'number-of-interventions-chart',
-              'Number of Interventions per Entry',
+              'Number of Interventions per Encounter',
               this.buildInterventionsPerEncounterChart,
             )}
-            {this.renderChart('time-chart', 'Time Spent per Entry', this.buildTimeChart)}
-
-            <div className="clear" />
-
-            {this.renderChart(
-              'location-chart',
-              'Encounters per Location',
-              this.row('location', 'location', 3, placesRow),
-            )}
-            {this.renderChart(
-              'clinic-chart',
-              'Encounters per Clinic',
-              this.row('clinic', 'clinic', 3, placesRow),
-            )}
-            {this.renderChart(
-              'user-chart',
-              <>
-                Encounters per Social Worker &nbsp;&nbsp;&nbsp;
-                <Checkbox label="Hide" onChange={this.handleHideSocialWorkersChange} />
-              </>,
-              this.row('social_worker', 'social_worker', 3, placesRow),
-            )}
+            {this.renderChart('time-chart', 'Time Spent per Encounter', this.buildTimeChart)}
 
             <div className="clear" />
 
@@ -613,26 +710,42 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
             <div className="clear" />
 
             {this.renderChart(
+              'location-chart',
+              'Encounters per Location',
+              this.row('location', 'location', 3, placesRow),
+            )}
+            {this.renderChart(
+              'clinic-chart',
+              'Encounters per Clinic',
+              this.row('clinic', 'clinic', 3, placesRow),
+            )}
+            {this.renderChart(
+              'user-chart',
+              <>
+                Encounters per Social Worker &nbsp;&nbsp;&nbsp;
+                <Checkbox label="Hide" onChange={this.handleHideSocialWorkersChange} />
+              </>,
+              this.row('social_worker', 'social_worker', 3, placesRow),
+            )}
+
+            <div className="clear" />
+
+            {this.renderChart(
               'age-chart',
               'Age (unique MRNs)',
-              this.row('age_bucket', 'age_bucket', 4, patientsRow, { measure: 'patients' }),
+              this.row('age_bucket', 'age_bucket', 3, patientsRow, { measure: 'patients' }),
             )}
             {this.renderChart(
               'diagnosis-chart',
               'Diagnosis Type (unique MRNs)',
-              this.row('diagnosis_type', 'diagnosis_type', 4, patientsRow, {
+              this.row('diagnosis_type', 'diagnosis_type', 3, patientsRow, {
                 measure: 'patients',
               }),
             )}
             {this.renderChart(
               'stage-chart',
               'Stage (unique MRNs)',
-              this.row('stage', 'stage', 4, patientsRow, { measure: 'patients' }),
-            )}
-            {this.renderChart(
-              'transplant-chart',
-              'Transplant patients (unique MRNs)',
-              this.row('transplant', 'transplant', 4, patientsRow, { measure: 'patients' }),
+              this.row('stage', 'stage', 3, patientsRow, { measure: 'patients' }),
             )}
 
             <div className="clear" />
@@ -640,24 +753,17 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
             {this.renderChart(
               'encounter-type-chart',
               'Encounters per Type',
-              this.row('encounter_type', 'encounter_type', 4, typesRow),
-            )}
-            {this.renderChart(
-              'limited-english-proficiency-chart',
-              'English Proficiency (unique MRNs)',
-              this.row('english_proficiency', 'english_proficiency', 4, typesRow, {
-                measure: 'patients',
-              }),
+              this.row('encounter_type', 'encounter_type', 3, typesRow),
             )}
             {this.renderChart(
               'other-category-chart',
-              'Other category (entries)',
-              this.row('other_category', 'other_category', 4, typesRow),
+              'Other category (encounters)',
+              this.row('other_category', 'other_category', 3, typesRow),
             )}
             {this.renderChart(
               'other-category-time-chart',
               'Other category (hours)',
-              this.row('other_category_hours', 'other_category', 4, typesRow, {
+              this.row('other_category_hours', 'other_category', 3, typesRow, {
                 measure: 'hours',
               }),
             )}
@@ -666,13 +772,24 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
             {this.renderChart(
               'doctor-chart',
-              'Primary Provider (unique MRNs)',
-              this.row('doctor', 'doctor', 2, ['doctor'], { measure: 'patients' }),
+              <>
+                Primary Provider (unique MRNs) &nbsp;&nbsp;&nbsp;
+                <Checkbox
+                  checked={currentProvidersOnly}
+                  label="Current providers only"
+                  onChange={this.handleCurrentProvidersOnlyChange}
+                />
+              </>,
+              this.row('doctor', 'doctor', 2, ['doctor'], {
+                measure: 'patients',
+                view: currentProvidersOnly ? CURRENT_PROVIDER_VIEW : undefined,
+              }),
+              [currentProvidersOnly],
             )}
             {this.renderChart(
               'intervention-techniques-chart',
               <>
-                Intervention techniques (entries): <TechniqueTotal filters={this.filters} />
+                Intervention techniques (encounters): <TechniqueTotal filters={this.filters} />
               </>,
               this.row(
                 'intervention_techniques',
@@ -684,7 +801,14 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
             )}
             {this.renderChart(
               'intervention-chart',
-              'Intervention (entries)',
+              <>
+                Intervention (encounters) &nbsp;&nbsp;&nbsp;
+                <Checkbox
+                  checked={hideDocumentationAndCareCoordination}
+                  label="Hide Documentation and Care Coordination"
+                  onChange={this.handleHideDocumentationAndCareCoordinationChange}
+                />
+              </>,
               this.row('interventions', 'interventions', 2, ['interventions']),
             )}
 

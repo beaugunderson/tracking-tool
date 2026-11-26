@@ -10,6 +10,7 @@ import {
 } from '../../../shared/transform';
 import { format, getISODay } from 'date-fns';
 import { isBoolean, isString } from 'lodash';
+import { isInactive } from '../doctors';
 
 export const ENCOUNTER_TABLE = 'encounters';
 
@@ -38,6 +39,7 @@ export const ENCOUNTER_COLUMNS = {
   location: 'VARCHAR',
   clinic: 'VARCHAR',
   doctor: 'VARCHAR',
+  current_provider: 'BOOLEAN',
   age_bucket: 'VARCHAR',
   diagnosis_type: 'VARCHAR',
   stage: 'VARCHAR',
@@ -51,13 +53,16 @@ export const ENCOUNTER_COLUMNS = {
   interventions: 'VARCHAR[]',
   intervention_techniques: 'VARCHAR[]',
   intervention_technique_count: 'INTEGER',
+  intervention_count: 'INTEGER',
 } as const;
 
 type SqlValue<T extends string> = T extends `${string}[]`
   ? string[]
   : T extends 'INTEGER' | 'DOUBLE'
     ? number | null
-    : string | null;
+    : T extends 'BOOLEAN'
+      ? boolean | null
+      : string | null;
 
 export type EncounterRow = {
   [K in keyof typeof ENCOUNTER_COLUMNS]: SqlValue<(typeof ENCOUNTER_COLUMNS)[K]>;
@@ -149,6 +154,8 @@ export function encounterRow(
     mentalHealthInterventions.has(intervention),
   );
 
+  const doctor = present(encounter.doctorPrimary);
+
   return {
     encounter_date: format(encounter.parsedEncounterDate, 'yyyy-MM-dd'),
     month: format(encounter.parsedEncounterDate, 'yyyy-MM'),
@@ -162,7 +169,8 @@ export function encounterRow(
     social_worker: socialWorker,
     location: present(encounter.location),
     clinic: present(encounter.clinic),
-    doctor: present(encounter.doctorPrimary),
+    doctor,
+    current_provider: doctor === null ? null : !isInactive(doctor),
     age_bucket: isPatient ? ageBucket(encounter) : null,
     diagnosis_type: present(encounter.diagnosisType),
     stage: isPatient ? encounter.diagnosisStage || 'N/A' : null,
@@ -176,6 +184,7 @@ export function encounterRow(
     interventions,
     intervention_techniques: interventionTechniques,
     intervention_technique_count: interventionTechniques.length,
+    intervention_count: Math.max(encounter.numberOfInterventions, 0),
   };
 }
 
@@ -187,17 +196,22 @@ export function chartView(column: keyof typeof ENCOUNTER_COLUMNS): string {
   return `${ENCOUNTER_TABLE}_${column}`;
 }
 
-/** SQL that creates one chart view per column. */
+/** The encounters whose primary provider is current. */
+export const CURRENT_PROVIDER_VIEW = `${ENCOUNTER_TABLE}_current_doctor`;
+
+/** SQL that creates one chart view per column, plus CURRENT_PROVIDER_VIEW. */
 export function createChartViewsSql(): string {
-  return Object.entries(ENCOUNTER_COLUMNS)
-    .map(([column, type]) => {
+  return [
+    ...Object.entries(ENCOUNTER_COLUMNS).map(([column, type]) => {
       const hasValue = type.endsWith('[]') ? `len(${column}) > 0` : `${column} IS NOT NULL`;
       return (
         `CREATE OR REPLACE VIEW ${chartView(column as keyof typeof ENCOUNTER_COLUMNS)} AS ` +
         `SELECT * FROM ${ENCOUNTER_TABLE} WHERE ${hasValue}`
       );
-    })
-    .join(';\n');
+    }),
+    `CREATE OR REPLACE VIEW ${CURRENT_PROVIDER_VIEW} AS ` +
+      `SELECT * FROM ${ENCOUNTER_TABLE} WHERE current_provider`,
+  ].join(';\n');
 }
 
 /**
