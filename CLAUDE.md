@@ -24,6 +24,7 @@ Renderer (React)  <-->  preload (contextBridge)  <-->  main process (ipcMain han
 - `src/preload/index.ts` - Exposes `window.trackingTool` via `contextBridge`
 - `src/main/ipc-handlers.ts` - All `ipcMain.handle()` registrations (DB, config, filesystem, dialog, clipboard, shell, logging)
 - `src/main/reporting-service.ts` - Reporting I/O pipeline (file copying, NeDB access, migrations) in main process
+  - `transform` keeps each `encounters.json`'s parsed encounters in memory for the app's life and re-copies a file only when its modification time or size changes; fixes are applied to copies, never the cached objects
   - An encounter with several MRN fixes gets the one with the newest `createdAt`; NeDB rewrites `fixes.json` sorted by `_id` on every open, so file order means nothing
 - `src/renderer/src/electron-api.d.ts` - TypeScript declarations for `window.trackingTool`
 
