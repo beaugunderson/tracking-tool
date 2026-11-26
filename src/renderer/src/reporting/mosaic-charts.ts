@@ -1,7 +1,7 @@
 /**
  * vgplot chart builders for the interactive report, styled after the dc.js charts they replace.
  */
-import { chartView, ENCOUNTER_COLUMNS } from './encounter-table';
+import { chartView, ENCOUNTER_COLUMNS, patientView } from './encounter-table';
 import { clauseList, type MosaicClient, Selection } from '@uwdata/mosaic-core';
 import { format, ticks as niceTicks } from 'd3';
 import { monthTicks, showValueLabels } from './month-axis';
@@ -133,8 +133,15 @@ export class ReportFilters {
   }
 }
 
-function source(vg: VgApi, column: Column, filters: ReportFilters) {
-  return vg.from(chartView(column), { filterBy: filters.crossfilter });
+/** A chart's rows: its view, narrowed to encounters with a patient when counting patients. */
+function rowsOf(vg: VgApi, view: string, filters: ReportFilters, what: Measure | undefined) {
+  return vg.from(what === 'patients' ? patientView(view) : view, {
+    filterBy: filters.crossfilter,
+  });
+}
+
+function source(vg: VgApi, column: Column, filters: ReportFilters, what: Measure | undefined) {
+  return rowsOf(vg, chartView(column), filters, what);
 }
 
 export interface RowChartOptions {
@@ -164,7 +171,7 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
   const { key, column, filters, width, height, order, clickable = true } = options;
   const value = () => measure(vg, options.measure ?? 'encounters');
   const selection = filters.chart(key);
-  const from = () => vg.from(options.view ?? chartView(column), { filterBy: filters.crossfilter });
+  const from = () => rowsOf(vg, options.view ?? chartView(column), filters, options.measure);
 
   const element = vg.plot(
     vg.barX(from(), {
@@ -242,7 +249,7 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
   const { key, column, filters, width, height, clickable = true } = options;
   const value = () => measure(vg, options.measure ?? 'encounters');
   const category = () => vg.sql`unnest(${vg.column(column)})`;
-  const from = () => vg.from(chartView(column), { filterBy: filters.crossfilter });
+  const from = () => rowsOf(vg, chartView(column), filters, options.measure);
   const selection = filters.chart(key);
 
   const element = vg.plot(
@@ -356,7 +363,7 @@ export function columnChart(vg: VgApi, options: ColumnChartOptions) {
   const selection = filters.chart(key);
 
   return vg.plot(
-    vg.barY(source(vg, column, filters), {
+    vg.barY(source(vg, column, filters, options.measure), {
       x: column,
       y: value(),
       fill: BAR_COLOR,
@@ -365,7 +372,7 @@ export function columnChart(vg: VgApi, options: ColumnChartOptions) {
     }),
     vg.toggleX({ as: selection }),
     vg.highlight({ by: selection, fill: UNSELECTED_COLOR }),
-    vg.text(source(vg, column, filters), {
+    vg.text(source(vg, column, filters, options.measure), {
       x: column,
       y: value(),
       text: value(),
@@ -435,7 +442,7 @@ export function monthChart(vg: VgApi, options: MonthChartOptions) {
   };
 
   const marks = [
-    vg.rectY(source(vg, 'month', filters), {
+    vg.rectY(source(vg, 'month', filters, options.measure), {
       x: vg.bin('encounter_date', { interval: 'month' }),
       y: value(),
       fill: BAR_COLOR,
@@ -449,7 +456,7 @@ export function monthChart(vg: VgApi, options: MonthChartOptions) {
 
   if (showValueLabels(bandWidth)) {
     marks.push(
-      vg.text(source(vg, 'month', filters), {
+      vg.text(source(vg, 'month', filters, options.measure), {
         x: vg.sql`date_trunc('month', encounter_date) + INTERVAL 14 DAY`,
         y: value(),
         text: value(),
