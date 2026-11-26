@@ -65,6 +65,15 @@ function fitHeightToRows(element: Element) {
   }).observe(element, { childList: true });
 }
 
+/**
+ * x = 0, written as an aggregate so a text mark groups by category like the bars beside it.
+ * A plain 0 has no aggregate, so Mosaic would query one row per encounter and stack hundreds
+ * of copies of each label.
+ */
+function barStart(vg: VgApi) {
+  return vg.sql`min(0)`;
+}
+
 /** What a bar's length counts. */
 export type Measure = 'encounters' | 'patients' | 'hours';
 
@@ -158,7 +167,7 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
         ]
       : []),
     vg.text(from(), {
-      x: 0,
+      x: barStart(vg),
       y: column,
       text: column,
       textAnchor: 'start',
@@ -166,7 +175,7 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
       fill: 'black',
     }),
     vg.text(from(), {
-      x: 0,
+      x: barStart(vg),
       y: column,
       text: value(),
       textAnchor: 'end',
@@ -229,7 +238,7 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
       insetBottom: 1,
     }),
     vg.text(from(), {
-      x: 0,
+      x: barStart(vg),
       y: category(),
       text: category(),
       textAnchor: 'start',
@@ -237,7 +246,7 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
       fill: 'black',
     }),
     vg.text(from(), {
-      x: 0,
+      x: barStart(vg),
       y: category(),
       text: value(),
       textAnchor: 'end',
