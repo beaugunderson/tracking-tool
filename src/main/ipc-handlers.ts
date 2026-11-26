@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import log from 'electron-log';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, shell } from 'electron';
 
 import * as reportingService from './reporting-service';
+import { encryptedEncounterCacheStore } from './encounter-cache-store';
 import { projectEncounter } from '../shared/report-fields';
 
 log.info(`Tracking Tool v${app.getVersion()} starting`);
@@ -220,6 +221,10 @@ ipcMain.handle(
     const result = await reportingService.transform({
       ...options,
       rootPath,
+      cacheStore: encryptedEncounterCacheStore(
+        path.join(app.getPath('userData'), 'report-cache'),
+        safeStorage,
+      ),
       onProgress: (progress) => event.sender.send('reporting:progress', progress),
     });
     // Project to report fields only, then return as JSON string (much faster than structured clone)
