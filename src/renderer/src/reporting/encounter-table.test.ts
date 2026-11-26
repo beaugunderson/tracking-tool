@@ -179,24 +179,49 @@ it('chart views hold only the encounters with a value for that chart', async () 
   expect(db.query(`SELECT count(*) AS n FROM ${chartView('tests')}`)).toEqual([{ n: 2 }]);
 });
 
-it('filters and counts list columns the way vgplot queries them', async () => {
-  const db = await encounterDatabase([
-    row(patient({ _id: '1' })),
-    row(patient({ _id: '2', phq: false, gad: true, gadScore: '3' })),
+describe('list column queries', () => {
+  const rows = () => [
+    row(patient({ _id: '1', gad: true, gadScore: '3' })), // tests: GAD, PHQ
+    row(patient({ _id: '2', phq: false, gad: true, gadScore: '3' })), // tests: GAD
     row(other()),
-  ]);
+  ];
 
-  expect(
-    db.query(
-      'SELECT UNNEST("tests") AS "tests", count(*) AS "x" FROM "encounters" ' +
-        'GROUP BY UNNEST("tests") ORDER BY "tests"',
-    ),
-  ).toEqual([
-    { tests: 'GAD', x: 1 },
-    { tests: 'PHQ', x: 1 },
-  ]);
+  it("vgplot's unnest source option splits a value across one bar per distinct list", async () => {
+    // listRowChart exists because of this: GROUP BY "tests" binds to the list column, not
+    // the UNNEST alias
+    const db = await encounterDatabase(rows());
 
-  expect(
-    db.query("SELECT count(*) AS n FROM encounters WHERE list_has_any(tests, ['PHQ'])"),
-  ).toEqual([{ n: 1 }]);
+    expect(
+      db.query(
+        `SELECT UNNEST("tests") AS "tests", count(*) AS "x" FROM ${chartView('tests')} ` +
+          'GROUP BY "tests" ORDER BY "tests", "x"',
+      ),
+    ).toEqual([
+      { tests: 'GAD', x: 1 },
+      { tests: 'GAD', x: 1 },
+      { tests: 'PHQ', x: 1 },
+    ]);
+  });
+
+  it('an unnest channel expression counts each value once per encounter', async () => {
+    const db = await encounterDatabase(rows());
+
+    expect(
+      db.query(
+        `SELECT unnest("tests") AS "y", count(*) AS "x" FROM ${chartView('tests')} ` +
+          'GROUP BY "y" ORDER BY "y"',
+      ),
+    ).toEqual([
+      { y: 'GAD', x: 2 },
+      { y: 'PHQ', x: 1 },
+    ]);
+  });
+
+  it('a list filter keeps the encounters whose list has any selected value', async () => {
+    const db = await encounterDatabase(rows());
+
+    expect(
+      db.query("SELECT count(*) AS n FROM encounters WHERE list_has_any(tests, ['PHQ'])"),
+    ).toEqual([{ n: 1 }]);
+  });
 });

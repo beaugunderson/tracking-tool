@@ -5,13 +5,14 @@ import { useEffect, useRef } from 'react';
 export type VgApi = ReturnType<typeof createAPIContext>;
 
 interface MosaicPlotProps {
-  /** Builds the vgplot element. Rebuilt whenever this function's identity changes. */
+  /** Builds the vgplot element once; change the component's `key` to rebuild it. */
   build: (vg: VgApi) => Element;
 }
 
 /** Mounts a vgplot chart, connected to the report's coordinator. */
 export function MosaicPlot({ build }: MosaicPlotProps) {
   const container = useRef<HTMLDivElement>(null);
+  const buildRef = useRef(build);
 
   useEffect(() => {
     let cancelled = false;
@@ -22,7 +23,7 @@ export function MosaicPlot({ build }: MosaicPlotProps) {
         return;
       }
 
-      element = build(createAPIContext({ coordinator }));
+      element = buildRef.current(createAPIContext({ coordinator }));
       container.current.replaceChildren(element);
     });
 
@@ -30,7 +31,7 @@ export function MosaicPlot({ build }: MosaicPlotProps) {
       cancelled = true;
       element?.remove();
     };
-  }, [build]);
+  }, []);
 
   return <div ref={container} />;
 }

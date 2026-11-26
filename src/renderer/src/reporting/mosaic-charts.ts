@@ -1,0 +1,386 @@
+/**
+ * vgplot chart builders for the interactive report, styled after the dc.js charts they replace.
+ */
+import { chartView, ENCOUNTER_COLUMNS } from './encounter-table';
+import { clauseList, type MosaicClient, Selection } from '@uwdata/mosaic-core';
+import { monthTicks, showValueLabels } from './month-axis';
+import type { VgApi } from './MosaicPlot';
+
+export const BAR_COLOR = '#6baed6';
+export const UNSELECTED_COLOR = '#ccc';
+
+const FONT = { fontSize: '13px', fontFamily: 'inherit' };
+
+export type Column = keyof typeof ENCOUNTER_COLUMNS;
+
+/** What a bar's length counts. */
+export type Measure = 'encounters' | 'patients' | 'hours';
+
+function measure(vg: VgApi, what: Measure) {
+  switch (what) {
+    case 'patients':
+      return vg.count('mrn').distinct();
+    case 'hours':
+      return vg.sql`round(sum(hours))`;
+    default:
+      return vg.count();
+  }
+}
+
+/**
+ * Filters shared by every chart. Each chart writes its clicks to its own selection, which its
+ * bars are highlighted by; `crossfilter` combines them and filters every chart but the one
+ * clicked.
+ */
+export class ReportFilters {
+  readonly crossfilter: Selection;
+
+  private readonly charts = new Map<string, Selection>();
+
+  constructor(chartKeys: string[]) {
+    for (const key of chartKeys) {
+      this.charts.set(key, Selection.intersect());
+    }
+
+    this.crossfilter = Selection.intersect({ cross: true, include: [...this.charts.values()] });
+  }
+
+  chart(key: string): Selection {
+    const selection = this.charts.get(key);
+
+    if (!selection) {
+      throw new Error(`no filter registered for chart "${key}"`);
+    }
+
+    return selection;
+  }
+}
+
+function source(vg: VgApi, column: Column, filters: ReportFilters) {
+  return vg.from(chartView(column), { filterBy: filters.crossfilter });
+}
+
+export interface RowChartOptions {
+  key: string;
+  column: Column;
+  filters: ReportFilters;
+  width: number;
+  height: number;
+  measure?: Measure;
+  /** Fixed top-to-bottom order of categories; largest first when omitted. */
+  order?: string[];
+  /** Whether clicking a bar filters the other charts (default true). */
+  clickable?: boolean;
+}
+
+/**
+ * Horizontal bars with the category name inside the bar and its value to the left, matching
+ * the dc.js row chart. Clicking a bar filters the other charts; shift-click selects several.
+ */
+export function rowChart(vg: VgApi, options: RowChartOptions): Element {
+  if (ENCOUNTER_COLUMNS[options.column].endsWith('[]')) {
+    return listRowChart(vg, options);
+  }
+
+  const { key, column, filters, width, height, order, clickable = true } = options;
+  const value = () => measure(vg, options.measure ?? 'encounters');
+  const selection = filters.chart(key);
+
+  return vg.plot(
+    vg.barX(source(vg, column, filters), {
+      x: value(),
+      y: column,
+      fill: BAR_COLOR,
+      ...(order ? {} : { sort: { y: '-x' } }),
+      insetTop: 1,
+      insetBottom: 1,
+    }),
+    ...(clickable
+      ? [
+          vg.toggleY({ as: selection }),
+          // the JS directive takes styles as flat options; its docs show a `channels` object
+          vg.highlight({ by: selection, fill: UNSELECTED_COLOR }),
+        ]
+      : []),
+    vg.text(source(vg, column, filters), {
+      x: 0,
+      y: column,
+      text: column,
+      textAnchor: 'start',
+      dx: 8,
+      fill: 'black',
+    }),
+    vg.text(source(vg, column, filters), {
+      x: 0,
+      y: column,
+      text: value(),
+      textAnchor: 'end',
+      dx: -8,
+      fill: 'black',
+    }),
+    ...(order ? [vg.yDomain(order)] : []),
+    vg.width(width),
+    vg.height(height),
+    vg.marginLeft(48),
+    vg.marginRight(20),
+    vg.marginTop(4),
+    vg.yAxis(null),
+    vg.xGrid(true),
+    vg.xLabel(null),
+    vg.xTicks(4),
+    vg.style(FONT),
+  );
+}
+
+type PlotElement = HTMLElement & {
+  value: {
+    markSet: Set<MosaicClient>;
+    marks: { data?: { columns: Record<string, unknown[]> } }[];
+  };
+};
+
+/**
+ * Row chart over a list column, counting each value in an encounter's list once.
+ *
+ * vgplot's `unnest` source option generates `SELECT UNNEST(col) AS col ... GROUP BY col`, and
+ * DuckDB binds that GROUP BY to the list column rather than the alias, splitting each value
+ * across one bar per distinct list. An `unnest(col)` channel expression is aliased by channel
+ * name instead, which groups correctly, but vgplot's toggle can't build a filter from an
+ * expression; clicks here publish a list-membership filter on the column themselves.
+ */
+export function listRowChart(vg: VgApi, options: RowChartOptions) {
+  const { key, column, filters, width, height, clickable = true } = options;
+  const value = () => measure(vg, options.measure ?? 'encounters');
+  const category = () => vg.sql`unnest(${vg.column(column)})`;
+  const from = () => vg.from(chartView(column), { filterBy: filters.crossfilter });
+  const selection = filters.chart(key);
+
+  const element = vg.plot(
+    vg.barX(from(), {
+      x: value(),
+      y: category(),
+      fill: BAR_COLOR,
+      sort: { y: '-x' },
+      insetTop: 1,
+      insetBottom: 1,
+    }),
+    vg.text(from(), {
+      x: 0,
+      y: category(),
+      text: category(),
+      textAnchor: 'start',
+      dx: 8,
+      fill: 'black',
+    }),
+    vg.text(from(), {
+      x: 0,
+      y: category(),
+      text: value(),
+      textAnchor: 'end',
+      dx: -8,
+      fill: 'black',
+    }),
+    vg.width(width),
+    vg.height(height),
+    vg.marginLeft(48),
+    vg.marginRight(20),
+    vg.marginTop(4),
+    vg.yAxis(null),
+    vg.xGrid(true),
+    vg.xLabel(null),
+    vg.xTicks(4),
+    vg.style(FONT),
+  ) as PlotElement;
+
+  if (!clickable) {
+    return element;
+  }
+
+  let selected: string[] = [];
+  // identifies this chart's clauses to the selection, which replaces them on each click
+  const clauseSource = {};
+
+  const barLabel = (rect: Element) => {
+    const index = (rect as Element & { __data__?: number }).__data__;
+    const bars = element.value.marks[0]?.data;
+    return index === undefined || !bars ? undefined : String(bars.columns.y[index]);
+  };
+
+  // Plot redraws its SVG on every update, so the gray-out is reapplied after each redraw
+  const paint = () => {
+    for (const rect of element.querySelectorAll('g[aria-label="bar"] rect')) {
+      const label = barLabel(rect);
+      const dimmed = selected.length > 0 && label !== undefined && !selected.includes(label);
+      rect.setAttribute('fill', dimmed ? UNSELECTED_COLOR : BAR_COLOR);
+    }
+  };
+
+  new MutationObserver(paint).observe(element, { childList: true, subtree: true });
+
+  element.addEventListener('pointerdown', (event) => {
+    const target = event.target as Element;
+    const label = target.closest('g[aria-label="bar"]') ? barLabel(target) : undefined;
+
+    if (label === undefined) {
+      selected = [];
+    } else if (event.shiftKey || event.metaKey) {
+      selected = selected.includes(label)
+        ? selected.filter((item) => item !== label)
+        : [...selected, label];
+    } else {
+      selected = selected.length === 1 && selected[0] === label ? [] : [label];
+    }
+
+    selection.update(
+      clauseList(column, selected.length ? selected : undefined, {
+        source: clauseSource,
+        clients: element.value.markSet,
+      }),
+    );
+    paint();
+  });
+
+  return element;
+}
+
+export interface ColumnChartOptions {
+  key: string;
+  column: Column;
+  filters: ReportFilters;
+  width: number;
+  height: number;
+  /** Every category, in axis order, so empty ones keep their slot. */
+  domain: (string | number)[];
+  tickFormat: (value: string | number) => string;
+  yLabel: string;
+  measure?: Measure;
+}
+
+/** Vertical bars over a fixed set of categories, with the value above each bar. */
+export function columnChart(vg: VgApi, options: ColumnChartOptions) {
+  const { key, column, filters, width, height, domain, tickFormat, yLabel } = options;
+  const value = () => measure(vg, options.measure ?? 'encounters');
+  const selection = filters.chart(key);
+
+  return vg.plot(
+    vg.barY(source(vg, column, filters), {
+      x: column,
+      y: value(),
+      fill: BAR_COLOR,
+      insetLeft: 1,
+      insetRight: 1,
+    }),
+    vg.toggleX({ as: selection }),
+    vg.highlight({ by: selection, fill: UNSELECTED_COLOR }),
+    vg.text(source(vg, column, filters), {
+      x: column,
+      y: value(),
+      text: value(),
+      dy: -8,
+      fill: 'black',
+    }),
+    vg.xDomain(domain),
+    vg.xTickFormat(tickFormat),
+    vg.xLabel(null),
+    vg.yLabel(yLabel),
+    vg.yLabelAnchor('top'),
+    vg.yGrid(true),
+    vg.yTicks(5),
+    vg.yNice(true),
+    vg.yInsetTop(14),
+    vg.width(width),
+    vg.height(height),
+    vg.marginLeft(48),
+    vg.style(FONT),
+  );
+}
+
+/** First day of a 'yyyy-MM' month, as UTC midnight to match DuckDB DATE values. */
+export function monthStart(key: string): Date {
+  const [year, month] = key.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, 1));
+}
+
+/** The 'yyyy-MM' key of a UTC date. */
+export function monthKeyOf(date: Date): string {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export interface MonthChartOptions {
+  key: string;
+  filters: ReportFilters;
+  width: number;
+  height: number;
+  /** Every month in the report's range, from monthRange(). */
+  months: string[];
+  marginLeft: number;
+  marginRight: number;
+  measure?: Measure;
+}
+
+/**
+ * Bars per month on a time axis. Every month in range keeps its slot, so the axis stays put
+ * while other charts filter. Dragging across the chart filters the other charts to that range.
+ */
+export function monthChart(vg: VgApi, options: MonthChartOptions) {
+  const { key, filters, width, height, months, marginLeft, marginRight } = options;
+  const value = () => measure(vg, options.measure ?? 'encounters');
+  const selection = filters.chart(key);
+  const bandWidth = (width - marginLeft - marginRight) / Math.max(months.length, 1);
+  const ticks = monthTicks(months, bandWidth);
+  const labels = new Map(ticks.map((tick) => [tick.key, tick.label]));
+  const first = months[0];
+  const end = new Date(monthStart(months[months.length - 1]));
+  end.setUTCMonth(end.getUTCMonth() + 1);
+
+  // Ticks sit mid-month, under the middle of each bar
+  const tickDate = (monthKey: string) => {
+    const start = monthStart(monthKey);
+    return new Date(start.getTime() + 14 * 24 * 60 * 60 * 1000);
+  };
+
+  const marks = [
+    vg.rectY(source(vg, 'month', filters), {
+      x: vg.bin('encounter_date', { interval: 'month' }),
+      y: value(),
+      fill: BAR_COLOR,
+      insetLeft: 1,
+      insetRight: 1,
+    }),
+    // The brush rectangle shows the selected range. A highlight would add the date condition
+    // to this chart's per-month GROUP BY query, where encounter_date isn't grouped.
+    vg.intervalX({ as: selection, field: 'encounter_date' }),
+  ];
+
+  if (showValueLabels(bandWidth)) {
+    marks.push(
+      vg.text(source(vg, 'month', filters), {
+        x: vg.sql`date_trunc('month', encounter_date) + INTERVAL 14 DAY`,
+        y: value(),
+        text: value(),
+        dy: -8,
+        fill: 'black',
+      }),
+    );
+  }
+
+  return vg.plot(
+    ...marks,
+    vg.xScale('utc'),
+    vg.xDomain(first ? [monthStart(first), end] : []),
+    vg.xTicks(ticks.map((tick) => tickDate(tick.key))),
+    vg.xTickFormat((date: Date) => labels.get(monthKeyOf(date)) ?? ''),
+    vg.xLabel(null),
+    vg.yLabel(options.measure === 'hours' ? 'Hours' : 'Encounters'),
+    vg.yLabelAnchor('top'),
+    vg.yGrid(true),
+    vg.yTicks(5),
+    vg.yNice(true),
+    vg.yInsetTop(14),
+    vg.width(width),
+    vg.height(height),
+    vg.marginLeft(marginLeft),
+    vg.marginRight(marginRight),
+    vg.style(FONT),
+  );
+}

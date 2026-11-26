@@ -5,7 +5,7 @@ Electron desktop app for oncology social workers at Swedish Cancer Institute (SC
 ## Tech Stack
 
 - **Runtime**: Electron 33 + React 18 + TypeScript 5
-- **UI**: Semantic UI React + Formik (forms) + d3/dc/crossfilter (interactive reports)
+- **UI**: Semantic UI React + Formik (forms) + Mosaic vgplot over in-renderer DuckDB-WASM (interactive report)
 - **Data**: @seald-io/nedb (file-based JSON database) on shared network drive, per-user directories
 - **Build**: electron-vite 5 + Vite 7 + electron-builder
 - **Package manager**: pnpm
@@ -46,7 +46,9 @@ pnpm dist-win       # package Windows (CI)
 - `src/renderer/src/App.tsx` - Main app component, page routing (enum-based, no router), encounter list
 - `src/renderer/src/main.tsx` - Entry point (renders App into #root)
 - `src/renderer/src/forms/` - Encounter forms: Patient, Community, Staff, Other (all use Formik + withFormik HOC)
-- `src/renderer/src/reporting/` - Reports: InteractiveReport (dc.js charts), CrisisReport, DataAuditReport, GridReport, LinkMrnReport
+- `src/renderer/src/reporting/` - Reports: InteractiveReport (Mosaic charts), CrisisReport, DataAuditReport, GridReport, LinkMrnReport
+  - `encounter-table.ts` turns encounters into DuckDB rows (NULL where a value doesn't apply) and defines one view per chart column; `duckdb.ts` loads them; `mosaic-charts.ts` builds the charts; `ReportStats.tsx` computes the totals
+  - Charts over list columns (tests, interventions) use `listRowChart`: vgplot's `unnest` source option groups by the list instead of its values
 - `src/renderer/src/reporting/data.ts` - Pure data transformation, MRN inference, score categorization, plus `transform()` wrapper that calls IPC
 - `src/renderer/src/patient-interventions.tsx` - Intervention definitions (groups, field names, descriptions)
 - `src/renderer/src/data.ts` - Type exports (Fix, etc.) — NeDB access is now in main process

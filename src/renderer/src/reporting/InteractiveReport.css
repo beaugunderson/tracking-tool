@@ -1,14 +1,18 @@
-div.dc-chart,
 div.mosaic-chart {
   float: left;
 }
 
-.dc-chart g.row text {
-  fill: #000 !important;
+/* labels sit on top of the bars; let clicks through to the bar underneath */
+.mosaic-chart svg text {
+  pointer-events: none;
 }
 
-.dc-chart text.barLabel {
-  font-size: 12px;
+.mosaic-chart svg rect {
+  cursor: pointer;
+}
+
+#intervention-techniques-chart svg rect {
+  cursor: default;
 }
 
 .chart-hover-readout {
@@ -22,11 +26,6 @@ div.mosaic-chart {
 
 .hide-social-workers #user-chart svg {
   visibility: hidden;
-}
-
-img.screenshot {
-  max-height: 800px;
-  max-width: 100%;
 }
 
 .button-row {
@@ -44,24 +43,4 @@ img.screenshot {
 .short-label input {
   padding-bottom: 0 !important;
   padding-top: 0 !important;
-}
-
-#age-chart .titlerow,
-#clinic-chart .titlerow,
-#diagnosis-chart .titlerow,
-#doctor-chart .titlerow,
-#encounter-type-chart .titlerow,
-#gad-chart .titlerow,
-#intervention-chart .titlerow,
-#limited-english-proficiency-chart .titlerow,
-#location-chart .titlerow,
-#moca-chart .titlerow,
-#other-category-chart .titlerow,
-#other-category-time-chart .titlerow,
-#phq-chart .titlerow,
-#transplant-chart .titlerow,
-#stage-chart .titlerow,
-#test-chart .titlerow,
-#user-chart .titlerow {
-  transform: translateX(10px);
 }
