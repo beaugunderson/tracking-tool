@@ -3,7 +3,7 @@ import { ENCOUNTER_TABLE } from './encounter-table';
 import { format } from 'd3';
 import { makeClient, type MosaicClient } from '@uwdata/mosaic-core';
 import { reportCoordinator } from './duckdb';
-import { Statistic } from 'semantic-ui-react';
+import { type SemanticWIDTHS, Statistic } from 'semantic-ui-react';
 import { useEffect, useState } from 'react';
 import type { ReportFilters } from './mosaic-charts';
 
@@ -18,6 +18,8 @@ export interface Totals {
   interventionTechniques: number;
   interventions: number;
   minutes: number;
+  /** Days with at least one encounter. */
+  encounterDays: number;
 }
 
 /** The query behind the report's totals, filtered by every chart's selection. */
@@ -31,6 +33,7 @@ export function totalsQuery(filter: unknown) {
       interventionTechniques: sql`coalesce(${sum('intervention_technique_count')}, 0)`,
       interventions: sql`coalesce(${sum('intervention_count')}, 0)`,
       minutes: sql`coalesce(${sum('minutes')}, 0)`,
+      encounterDays: count('encounter_date').distinct(),
     })
     .where(filter as never);
 }
@@ -65,6 +68,7 @@ export function useTotals(filters: ReportFilters): Totals | undefined {
             interventionTechniques: Number(row.interventionTechniques),
             interventions: Number(row.interventions),
             minutes: Number(row.minutes),
+            encounterDays: Number(row.encounterDays),
           });
         },
       });
@@ -91,11 +95,13 @@ function statsFor(totals: Totals, patients: boolean): [string, number][] {
       ['Total encounters', totals.encounters],
       ['Total hours', totals.minutes / 60],
       ['Average minutes/encounter', ratio(totals.minutes, totals.encounters)],
+      ['Average encounters/day', ratio(totals.encounters, totals.encounterDays)],
     ];
   }
 
   return [
     ['Total encounters', totals.encounters],
+    ['Average encounters/day', ratio(totals.encounters, totals.encounterDays)],
     ['Total interventions', totals.interventions],
     ['Total hours', totals.minutes / 60],
     ['Average minutes/encounter', ratio(totals.patientMinutes, totals.patientEncounters)],
@@ -109,7 +115,7 @@ export function ReportStats({ totals, patients }: ReportStatsProps) {
   const stats = totals ? statsFor(totals, patients) : [];
 
   return (
-    <Statistic.Group size="small" widths={patients ? 7 : 3}>
+    <Statistic.Group size="small" widths={(stats.length || 1) as SemanticWIDTHS}>
       {stats.map(([label, value]) => (
         <Statistic key={label}>
           <Statistic.Value>{formatNumber(value)}</Statistic.Value>

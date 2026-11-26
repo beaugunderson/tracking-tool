@@ -41,6 +41,17 @@ it('totals encounters, interventions, time and patients', async () => {
       interventionTechniques: 1,
       interventions: 4,
       minutes: 225,
+      encounterDays: 1,
     },
   ]);
+});
+
+it('counts the days that had at least one encounter', async () => {
+  const db = await encounterDatabase([
+    encounter('1', { encounterDate: '2026-11-16' }),
+    encounter('2', { encounterDate: '2026-11-16' }),
+    encounter('3', { encounterDate: '2026-11-18' }),
+  ]);
+
+  expect(db.query(totalsQuery([]).toString())[0].encounterDays).toBe(2);
 });
