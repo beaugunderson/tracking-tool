@@ -9,6 +9,7 @@ import {
   monthKeyOf,
   ReportFilters,
   rowChart,
+  rowChartHeight,
 } from './mosaic-charts';
 import { CURRENT_PROVIDER_VIEW } from './encounter-table';
 import { format as d3Format } from 'd3';
@@ -70,10 +71,6 @@ const TIME_BUCKETS = Array.from(
 
 const MONTH_MARGIN_LEFT = 55;
 const MONTH_MARGIN_RIGHT = 20;
-
-/** Height of one bar in a row chart, including the gap below it. */
-const ROW_HEIGHT = 28;
-const ROW_CHART_AXIS_HEIGHT = 30;
 
 const CHART_KEYS = [
   'month',
@@ -429,12 +426,6 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     return ((this.state.windowWidth ?? 1200) - 100) / columns;
   }
 
-  /** Row chart height that fits the largest of `columns`' category counts. */
-  rowChartHeight(...columns: (keyof EncounterRow)[]) {
-    const count = Math.max(2, ...columns.map((column) => this.state.categoryCounts[column] ?? 0));
-    return count * ROW_HEIGHT + ROW_CHART_AXIS_HEIGHT;
-  }
-
   buildMonthChart = (vg: VgApi) => {
     // the chart is rebuilt when the measure changes, so its readout keeps this one
     const measure = this.state.timeMeasure;
@@ -522,16 +513,18 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     key: string,
     column: keyof EncounterRow,
     columns: number,
-    heightColumns: (keyof EncounterRow)[],
     extra: Partial<Parameters<typeof rowChart>[1]> = {},
   ) {
+    // A fixed order lists every category, including ones with no encounters
+    const rows = extra.order?.length ?? this.state.categoryCounts[column] ?? 0;
+
     return (vg: VgApi) =>
       rowChart(vg, {
         key,
         column,
         filters: this.filters,
         width: this.width(columns),
-        height: this.rowChartHeight(...heightColumns),
+        height: rowChartHeight(rows),
         ...extra,
       });
   }
@@ -574,10 +567,6 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       );
     }
 
-    const placesRow: (keyof EncounterRow)[] = ['location', 'clinic', 'social_worker'];
-    const testsRow: (keyof EncounterRow)[] = ['tests', 'phq', 'gad', 'moca'];
-    const patientsRow: (keyof EncounterRow)[] = ['age_bucket', 'diagnosis_type', 'stage'];
-    const typesRow: (keyof EncounterRow)[] = ['encounter_type', 'other_category'];
     const { currentProvidersOnly, englishProficiencyOnly, timeMeasure, transplantOnly } =
       this.state;
     const timeMeasureName = TIME_MEASURES.find(([measure]) => measure === timeMeasure)![1];
@@ -687,25 +676,21 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
             <div className="clear" />
 
-            {this.renderChart(
-              'test-chart',
-              'Tests Given',
-              this.row('tests', 'tests', 4, testsRow),
-            )}
+            {this.renderChart('test-chart', 'Tests Given', this.row('tests', 'tests', 4))}
             {this.renderChart(
               'phq-chart',
               'PHQ Scores',
-              this.row('phq', 'phq', 4, testsRow, { order: GAD_PHQ_ORDER }),
+              this.row('phq', 'phq', 4, { order: GAD_PHQ_ORDER }),
             )}
             {this.renderChart(
               'gad-chart',
               'GAD Scores',
-              this.row('gad', 'gad', 4, testsRow, { order: GAD_PHQ_ORDER }),
+              this.row('gad', 'gad', 4, { order: GAD_PHQ_ORDER }),
             )}
             {this.renderChart(
               'moca-chart',
               'MOCA Scores',
-              this.row('moca', 'moca', 4, testsRow, { order: MOCA_ORDER }),
+              this.row('moca', 'moca', 4, { order: MOCA_ORDER }),
             )}
 
             <div className="clear" />
@@ -713,12 +698,12 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
             {this.renderChart(
               'location-chart',
               'Encounters per Location',
-              this.row('location', 'location', 3, placesRow),
+              this.row('location', 'location', 3),
             )}
             {this.renderChart(
               'clinic-chart',
               'Encounters per Clinic',
-              this.row('clinic', 'clinic', 3, placesRow),
+              this.row('clinic', 'clinic', 3),
             )}
             {this.renderChart(
               'user-chart',
@@ -726,7 +711,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
                 Encounters per Social Worker &nbsp;&nbsp;&nbsp;
                 <Checkbox label="Hide" onChange={this.handleHideSocialWorkersChange} />
               </>,
-              this.row('social_worker', 'social_worker', 3, placesRow),
+              this.row('social_worker', 'social_worker', 3),
             )}
 
             <div className="clear" />
@@ -734,19 +719,19 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
             {this.renderChart(
               'age-chart',
               'Age (unique MRNs)',
-              this.row('age_bucket', 'age_bucket', 3, patientsRow, { measure: 'patients' }),
+              this.row('age_bucket', 'age_bucket', 3, { measure: 'patients' }),
             )}
             {this.renderChart(
               'diagnosis-chart',
               'Diagnosis Type (unique MRNs)',
-              this.row('diagnosis_type', 'diagnosis_type', 3, patientsRow, {
+              this.row('diagnosis_type', 'diagnosis_type', 3, {
                 measure: 'patients',
               }),
             )}
             {this.renderChart(
               'stage-chart',
               'Stage (unique MRNs)',
-              this.row('stage', 'stage', 3, patientsRow, { measure: 'patients' }),
+              this.row('stage', 'stage', 3, { measure: 'patients' }),
             )}
 
             <div className="clear" />
@@ -754,17 +739,17 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
             {this.renderChart(
               'encounter-type-chart',
               'Encounters per Type',
-              this.row('encounter_type', 'encounter_type', 3, typesRow),
+              this.row('encounter_type', 'encounter_type', 3),
             )}
             {this.renderChart(
               'other-category-chart',
               'Other category (encounters)',
-              this.row('other_category', 'other_category', 3, typesRow),
+              this.row('other_category', 'other_category', 3),
             )}
             {this.renderChart(
               'other-category-time-chart',
               'Other category (hours)',
-              this.row('other_category_hours', 'other_category', 3, typesRow, {
+              this.row('other_category_hours', 'other_category', 3, {
                 measure: 'hours',
               }),
             )}
@@ -781,7 +766,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
                   onChange={this.handleCurrentProvidersOnlyChange}
                 />
               </>,
-              this.row('doctor', 'doctor', 2, ['doctor'], {
+              this.row('doctor', 'doctor', 2, {
                 measure: 'patients',
                 view: currentProvidersOnly ? CURRENT_PROVIDER_VIEW : undefined,
               }),
@@ -792,13 +777,9 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
               <>
                 Intervention techniques (encounters): <TechniqueTotal filters={this.filters} />
               </>,
-              this.row(
-                'intervention_techniques',
-                'intervention_techniques',
-                2,
-                ['intervention_techniques'],
-                { clickable: false },
-              ),
+              this.row('intervention_techniques', 'intervention_techniques', 2, {
+                clickable: false,
+              }),
             )}
             {this.renderChart(
               'intervention-chart',
@@ -810,7 +791,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
                   onChange={this.handleHideDocumentationAndCareCoordinationChange}
                 />
               </>,
-              this.row('interventions', 'interventions', 2, ['interventions']),
+              this.row('interventions', 'interventions', 2),
             )}
 
             <div className="clear" />
