@@ -218,6 +218,15 @@ function parseNedbContent<T extends { _id?: string }>(content: string): T[] {
   return Array.from(byId.values());
 }
 
+/**
+ * Each encounters.json's parsed, migrated encounters, kept for the life of the app and reused
+ * while the file's modification time and size are unchanged. Fixes are applied to copies.
+ */
+const encounterFileCache = new Map<
+  string,
+  { mtimeMs: number; size: number; encounters: RawEncounter[] }
+>();
+
 /** When a fix was made; read straight from the file, NeDB stores dates as {"$$date": ms}. */
 function fixTime(fix: Fix): number {
   const createdAt = fix.createdAt as unknown as { $$date?: number } | undefined;
@@ -300,41 +309,69 @@ export async function transform({
 
   const tGlob = performance.now();
 
+  const CONCURRENCY = 10;
+
+  // Only files that changed since the last report load need copying and parsing
+  onProgress?.({ phase: 'Checking encounter files', current: 0, total });
+  const changedFiles: { file: string; mtimeMs: number; size: number }[] = [];
+  for (let i = 0; i < total; i += CONCURRENCY) {
+    const batch = encounterFiles.slice(i, i + CONCURRENCY);
+    const stats = await Promise.all(batch.map((file) => fs.promises.stat(file)));
+    batch.forEach((file, j) => {
+      const { mtimeMs, size } = stats[j];
+      const cached = encounterFileCache.get(file);
+      if (!cached || cached.mtimeMs !== mtimeMs || cached.size !== size) {
+        changedFiles.push({ file, mtimeMs, size });
+      }
+    });
+  }
+
+  for (const file of encounterFileCache.keys()) {
+    if (!encounterFiles.includes(file)) encounterFileCache.delete(file);
+  }
+
+  const tStat = performance.now();
+
   // Copy encounter files to local temp directory first — reading from local disk
   // is much faster than reading from a network drive (S:\), especially for 73+ files.
   const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'tracking-tool-'));
-  onProgress?.({ phase: 'Copying encounter files', current: 0, total });
-  const CONCURRENCY = 10;
-  const localFiles: { username: string; localPath: string }[] = [];
-  for (let i = 0; i < total; i += CONCURRENCY) {
-    const batch = encounterFiles.slice(i, i + CONCURRENCY);
+  const changed = changedFiles.length;
+  onProgress?.({ phase: 'Copying encounter files', current: 0, total: changed });
+  const localFiles: { file: string; username: string; localPath: string }[] = [];
+  for (let i = 0; i < changed; i += CONCURRENCY) {
+    const batch = changedFiles.slice(i, i + CONCURRENCY);
     const results = await Promise.all(
-      batch.map(async (file) => {
+      batch.map(async ({ file }) => {
         const username = usernameFromEncounterPath(file);
         const localPath = path.join(tmpDir, `${username}.json`);
         await fs.promises.copyFile(file, localPath);
-        return { username, localPath };
+        return { file, username, localPath };
       }),
     );
     localFiles.push(...results);
-    onProgress?.({ phase: 'Copying encounter files', current: localFiles.length, total });
+    onProgress?.({ phase: 'Copying encounter files', current: localFiles.length, total: changed });
   }
 
   const tCopy = performance.now();
 
   // Read from local temp copies
-  onProgress?.({ phase: 'Reading encounter files', current: 0, total });
-  const fileContents: { username: string; content: string }[] = [];
+  onProgress?.({ phase: 'Reading encounter files', current: 0, total: changed });
+  const fileContents: { file: string; username: string; content: string }[] = [];
   for (let i = 0; i < localFiles.length; i += CONCURRENCY) {
     const batch = localFiles.slice(i, i + CONCURRENCY);
     const results = await Promise.all(
-      batch.map(async ({ username, localPath }) => ({
+      batch.map(async ({ file, username, localPath }) => ({
+        file,
         username,
         content: await fs.promises.readFile(localPath, 'utf-8'),
       })),
     );
     fileContents.push(...results);
-    onProgress?.({ phase: 'Reading encounter files', current: fileContents.length, total });
+    onProgress?.({
+      phase: 'Reading encounter files',
+      current: fileContents.length,
+      total: changed,
+    });
   }
 
   const tRead = performance.now();
@@ -344,28 +381,39 @@ export async function transform({
     .rm(tmpDir, { recursive: true })
     .catch((err) => log.error('Failed to clean temp dir', err));
 
-  // Parse, migrate, and apply fixes
-  const allEncounters: RawEncounter[] = [];
+  // Parse and migrate the changed files into the cache
   for (let i = 0; i < fileContents.length; i++) {
-    const { username, content } = fileContents[i];
-    onProgress?.({ phase: `Processing ${username}`, current: i + 1, total });
+    const { file, username, content } = fileContents[i];
+    onProgress?.({ phase: `Processing ${username}`, current: i + 1, total: changed });
 
     const rawDocs = parseNedbContent<RawEncounter>(content);
-    const rawEncounters = rawDocs.filter((doc) => doc.encounterType);
-    const encounters = applyMigrationsInMemory(rawEncounters);
-
+    const encounters = applyMigrationsInMemory(rawDocs.filter((doc) => doc.encounterType));
     for (const encounter of encounters) {
       encounter.username = username;
-      if (fixMrns && fixesByUniqueId && encounter.encounterType === 'patient') {
-        const uniqueId = `${username}-${encounter._id}`;
-        const fix = fixesByUniqueId.get(uniqueId);
-        if (fix) {
-          if (fix.dateOfBirth !== undefined) encounter.dateOfBirth = fix.dateOfBirth;
-          if (fix.mrn !== undefined) encounter.mrn = fix.mrn;
-          if (fix.providenceMrn !== undefined) encounter.providenceMrn = fix.providenceMrn;
-        }
+    }
+
+    const { mtimeMs, size } = changedFiles.find((changedFile) => changedFile.file === file)!;
+    encounterFileCache.set(file, { mtimeMs, size, encounters });
+  }
+
+  // Apply fixes to copies, so the cache keeps each file's own data
+  const allEncounters: RawEncounter[] = [];
+  for (const file of encounterFiles) {
+    for (const encounter of encounterFileCache.get(file)!.encounters) {
+      const fix =
+        fixMrns && fixesByUniqueId && encounter.encounterType === 'patient'
+          ? fixesByUniqueId.get(`${encounter.username}-${encounter._id}`)
+          : undefined;
+
+      if (!fix) {
+        allEncounters.push(encounter);
+      } else {
+        const fixed = { ...encounter };
+        if (fix.dateOfBirth !== undefined) fixed.dateOfBirth = fix.dateOfBirth;
+        if (fix.mrn !== undefined) fixed.mrn = fix.mrn;
+        if (fix.providenceMrn !== undefined) fixed.providenceMrn = fix.providenceMrn;
+        allEncounters.push(fixed);
       }
-      allEncounters.push(encounter);
     }
   }
 
@@ -373,7 +421,7 @@ export async function transform({
   onProgress?.({ phase: 'Transforming encounters', current: total, total });
 
   log.debug(
-    `transform: fixes=${Math.round(tFixes - t0)}ms (${fixesByUniqueId?.size ?? 0} indexed), glob=${Math.round(tGlob - tFixes)}ms (${total} files), copy=${Math.round(tCopy - tGlob)}ms, read=${Math.round(tRead - tCopy)}ms, parse+migrate=${Math.round(tParse - tRead)}ms (${allEncounters.length} encounters)`,
+    `transform: fixes=${Math.round(tFixes - t0)}ms (${fixesByUniqueId?.size ?? 0} indexed), glob=${Math.round(tGlob - tFixes)}ms (${total} files), stat=${Math.round(tStat - tGlob)}ms (${changed} changed), copy=${Math.round(tCopy - tStat)}ms, read=${Math.round(tRead - tCopy)}ms, parse+migrate=${Math.round(tParse - tRead)}ms (${allEncounters.length} encounters)`,
   );
 
   const transformed = transformEncounters(allEncounters, mapMrns, (msg) => log.debug(msg));

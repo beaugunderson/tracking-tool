@@ -55,6 +55,38 @@ describe('transform fixes', () => {
     expect(await fixedMrn()).toBe('1000003');
   });
 
+  it('reuses an unchanged encounters file without reading it again', async () => {
+    const file = path.join(rootPath, 'alice', 'encounters.json');
+    // a whole second, which utimes can set exactly
+    const mtime = new Date('2026-11-18T12:00:00Z');
+    fs.utimesSync(file, mtime, mtime);
+    expect(await fixedMrn()).toBe('1000001');
+
+    // same size and modification time, different contents: only a cache hit returns the old MRN
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('1000001', '1000009'));
+    fs.utimesSync(file, mtime, mtime);
+
+    expect(await fixedMrn()).toBe('1000001');
+  });
+
+  it('reads an encounters file again once it changes', async () => {
+    const file = path.join(rootPath, 'alice', 'encounters.json');
+    expect(await fixedMrn()).toBe('1000001');
+
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('1000001', '10000099'));
+
+    expect(await fixedMrn()).toBe('10000099');
+  });
+
+  it('keeps fixes out of the cached encounters', async () => {
+    writeFixes([{ _id: 'aaa', uniqueId: 'alice-e1', mrn: '1000002', createdAt: { $$date: 1 } }]);
+    expect(await fixedMrn()).toBe('1000002');
+
+    writeFixes([]);
+
+    expect(await fixedMrn()).toBe('1000001');
+  });
+
   it('stops applying a deleted fix, falling back to the one before it', async () => {
     writeFixes([
       { _id: 'aaa', uniqueId: 'alice-e1', mrn: '1000002', createdAt: { $$date: 1000 } },
