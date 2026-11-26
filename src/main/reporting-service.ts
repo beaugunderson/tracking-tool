@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import log from 'electron-log';
 import os from 'node:os';
 import path from 'node:path';
+import { type CachedEncounterFile, type EncounterCacheStore } from './encounter-cache-store';
 import { type Fix } from '../shared/fix';
 import { formatDatabase, parseDate } from '../shared/date-utils';
 import { glob } from 'glob';
@@ -219,13 +220,19 @@ function parseNedbContent<T extends { _id?: string }>(content: string): T[] {
 }
 
 /**
- * Each encounters.json's parsed, migrated encounters, kept for the life of the app and reused
- * while the file's modification time and size are unchanged. Fixes are applied to copies.
+ * Each encounters.json's parsed, migrated encounters, reused while the file's modification
+ * time and size are unchanged; transform's cacheStore carries them across app starts. Fixes
+ * are applied to copies.
  */
-const encounterFileCache = new Map<
-  string,
-  { mtimeMs: number; size: number; encounters: RawEncounter[] }
->();
+const encounterFileCache = new Map<string, CachedEncounterFile>();
+
+/** Empties the in-memory cache, as an app restart does. */
+export function forgetCachedEncounters() {
+  encounterFileCache.clear();
+}
+
+const isCurrent = (cached: CachedEncounterFile | undefined, mtimeMs: number, size: number) =>
+  cached !== undefined && cached.mtimeMs === mtimeMs && cached.size === size;
 
 /** When a fix was made; read straight from the file, NeDB stores dates as {"$$date": ms}. */
 function fixTime(fix: Fix): number {
@@ -278,11 +285,13 @@ export async function transform({
   mapMrns = true,
   fixMrns = true,
   onProgress,
+  cacheStore,
 }: {
   rootPath: string;
   mapMrns?: boolean;
   fixMrns?: boolean;
   onProgress?: ProgressCallback;
+  cacheStore?: EncounterCacheStore;
 }) {
   const t0 = performance.now();
 
@@ -316,14 +325,22 @@ export async function transform({
   const changedFiles: { file: string; mtimeMs: number; size: number }[] = [];
   for (let i = 0; i < total; i += CONCURRENCY) {
     const batch = encounterFiles.slice(i, i + CONCURRENCY);
-    const stats = await Promise.all(batch.map((file) => fs.promises.stat(file)));
-    batch.forEach((file, j) => {
-      const { mtimeMs, size } = stats[j];
-      const cached = encounterFileCache.get(file);
-      if (!cached || cached.mtimeMs !== mtimeMs || cached.size !== size) {
-        changedFiles.push({ file, mtimeMs, size });
-      }
-    });
+    await Promise.all(
+      batch.map(async (file) => {
+        const { mtimeMs, size } = await fs.promises.stat(file);
+
+        if (isCurrent(encounterFileCache.get(file), mtimeMs, size)) {
+          return;
+        }
+
+        const stored = await cacheStore?.read(file);
+        if (stored && isCurrent(stored, mtimeMs, size)) {
+          encounterFileCache.set(file, stored);
+        } else {
+          changedFiles.push({ file, mtimeMs, size });
+        }
+      }),
+    );
   }
 
   for (const file of encounterFileCache.keys()) {
@@ -393,8 +410,16 @@ export async function transform({
     }
 
     const { mtimeMs, size } = changedFiles.find((changedFile) => changedFile.file === file)!;
-    encounterFileCache.set(file, { mtimeMs, size, encounters });
+    const cached = { file, mtimeMs, size, encounters };
+    encounterFileCache.set(file, cached);
+    await cacheStore
+      ?.write(cached)
+      .catch((err) => log.error(`encounter cache: write failed (${(err as Error).name})`));
   }
+
+  await cacheStore
+    ?.prune(encounterFiles)
+    .catch((err) => log.error(`encounter cache: prune failed (${(err as Error).name})`));
 
   // Apply fixes to copies, so the cache keeps each file's own data
   const allEncounters: RawEncounter[] = [];

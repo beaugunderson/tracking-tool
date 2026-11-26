@@ -4,11 +4,13 @@ import path from 'node:path';
 import {
   applyMigrations,
   applyMigrationsInMemory,
+  forgetCachedEncounters,
   normalizeGlobPattern,
   openDataStore,
   transform,
   usernameFromEncounterPath,
 } from './reporting-service';
+import { type EncounterCacheStore } from './encounter-cache-store';
 
 describe('transform fixes', () => {
   let rootPath: string;
@@ -76,6 +78,30 @@ describe('transform fixes', () => {
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('1000001', '10000099'));
 
     expect(await fixedMrn()).toBe('10000099');
+  });
+
+  it('reuses an unchanged encounters file from the cache store after an app restart', async () => {
+    const file = path.join(rootPath, 'alice', 'encounters.json');
+    const mtime = new Date('2026-11-18T12:00:00Z');
+    fs.utimesSync(file, mtime, mtime);
+
+    // round-trips through JSON, as the encrypted store does
+    const stored = new Map<string, string>();
+    const cacheStore: EncounterCacheStore = {
+      read: async (key) => (stored.has(key) ? JSON.parse(stored.get(key)!) : undefined),
+      write: async (entry) => {
+        stored.set(entry.file, JSON.stringify(entry));
+      },
+      prune: async () => {},
+    };
+
+    const cold = await transform({ rootPath, mapMrns: false, cacheStore });
+    forgetCachedEncounters();
+    // same size and modification time, different contents: only a store hit returns the old MRN
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('1000001', '1000009'));
+    fs.utimesSync(file, mtime, mtime);
+
+    expect(await transform({ rootPath, mapMrns: false, cacheStore })).toEqual(cold);
   });
 
   it('keeps fixes out of the cached encounters', async () => {
