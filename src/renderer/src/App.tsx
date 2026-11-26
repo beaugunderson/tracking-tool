@@ -95,7 +95,7 @@ function firstPage(): Page {
     return Page.FirstTimeSetupPage;
   }
 
-  if (currentUserIn(['beau', 'carynstewart', 'lindce2'])) {
+  if (currentUserIn(['carynstewart', 'lindce2'])) {
     return Page.ChooseUser;
   }
 

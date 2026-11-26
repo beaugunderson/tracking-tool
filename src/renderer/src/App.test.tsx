@@ -45,13 +45,22 @@ describe('App page navigation', () => {
       expect(screen.getByText('First Time Setup')).toBeInTheDocument();
     });
 
-    it('shows ChooseUser for admin users', async () => {
-      setupMocks({ rootPath: '/some/path', username: 'beau' });
+    it.each(['carynstewart', 'lindce2'])('shows ChooseUser for %s', async (username) => {
+      setupMocks({ rootPath: '/some/path', username });
 
       const { container } = await renderApp();
 
       expect(container.querySelector('#choose-user-header')).toBeInTheDocument();
       expect(screen.getByText('Choose a User')).toBeInTheDocument();
+    });
+
+    it('opens beau straight to their own encounters', async () => {
+      setupMocks({ rootPath: '/some/path', username: 'beau' });
+
+      const { container } = await renderApp();
+
+      expect(container.querySelector('#choose-user-header')).not.toBeInTheDocument();
+      expect(container.querySelector('#encounter-table')).toBeInTheDocument();
     });
 
     it('shows encounters list for regular users', async () => {
