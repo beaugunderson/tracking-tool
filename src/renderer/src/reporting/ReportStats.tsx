@@ -81,23 +81,35 @@ export function useTotals(filters: ReportFilters): Totals | undefined {
 
 interface ReportStatsProps {
   totals?: Totals;
+  /** Show the per-patient and intervention totals; Other encounters have neither. */
+  patients: boolean;
 }
 
-export function ReportStats({ totals }: ReportStatsProps) {
-  const stats: [string, number][] = totals
-    ? [
-        ['Total encounters', totals.encounters],
-        ['Total interventions', totals.interventions],
-        ['Total hours', totals.minutes / 60],
-        ['Average minutes/encounter', ratio(totals.patientMinutes, totals.patientEncounters)],
-        ['Average encounters/patient', ratio(totals.patientEncounters, totals.patients)],
-        ['Average minutes/patient', ratio(totals.patientMinutes, totals.patients)],
-        ['Unique Patients (MRNs)', totals.patients],
-      ]
-    : [];
+function statsFor(totals: Totals, patients: boolean): [string, number][] {
+  if (!patients) {
+    return [
+      ['Total encounters', totals.encounters],
+      ['Total hours', totals.minutes / 60],
+      ['Average minutes/encounter', ratio(totals.minutes, totals.encounters)],
+    ];
+  }
+
+  return [
+    ['Total encounters', totals.encounters],
+    ['Total interventions', totals.interventions],
+    ['Total hours', totals.minutes / 60],
+    ['Average minutes/encounter', ratio(totals.patientMinutes, totals.patientEncounters)],
+    ['Average encounters/patient', ratio(totals.patientEncounters, totals.patients)],
+    ['Average minutes/patient', ratio(totals.patientMinutes, totals.patients)],
+    ['Unique Patients (MRNs)', totals.patients],
+  ];
+}
+
+export function ReportStats({ totals, patients }: ReportStatsProps) {
+  const stats = totals ? statsFor(totals, patients) : [];
 
   return (
-    <Statistic.Group size="small" widths="7">
+    <Statistic.Group size="small" widths={patients ? 7 : 3}>
       {stats.map(([label, value]) => (
         <Statistic key={label}>
           <Statistic.Value>{formatNumber(value)}</Statistic.Value>

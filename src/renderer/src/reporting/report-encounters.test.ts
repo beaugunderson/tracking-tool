@@ -1,0 +1,62 @@
+import { type RawEncounter, transformEncounter } from '../../../shared/transform';
+import { reportEncounters } from './report-encounters';
+
+function encounter(overrides: Partial<RawEncounter>) {
+  return transformEncounter({
+    _id: String(Math.random()),
+    username: 'alice',
+    encounterDate: '2026-11-18',
+    encounterType: 'patient',
+    timeSpent: '30',
+    ...overrides,
+  });
+}
+
+const NO_FILTERS = { dateFrom: '', dateTo: '', filterDocumentationTasks: false };
+
+it('keeps encounters inside the date range, inclusive', () => {
+  const encounters = [
+    encounter({ encounterDate: '2026-10-31' }),
+    encounter({ encounterDate: '2026-11-01' }),
+    encounter({ encounterDate: '2026-11-30' }),
+    encounter({ encounterDate: '2026-12-01' }),
+  ];
+
+  const result = reportEncounters(encounters, {
+    ...NO_FILTERS,
+    dateFrom: '2026-11-01',
+    dateTo: '2026-11-30',
+  });
+
+  expect(result.map((e) => e.encounterDate)).toEqual(['2026-11-01', '2026-11-30']);
+});
+
+it("keeps only one user's encounters, ignoring case", () => {
+  const encounters = [encounter({ username: 'Alice' }), encounter({ username: 'bob' })];
+
+  expect(
+    reportEncounters(encounters, { ...NO_FILTERS, onlyUsername: 'alice' }).map((e) => e.username),
+  ).toEqual(['Alice']);
+});
+
+it('keeps only one encounter type', () => {
+  const encounters = [encounter({}), encounter({ encounterType: 'other', activity: 'x' })];
+
+  expect(
+    reportEncounters(encounters, { ...NO_FILTERS, encounterType: 'other' }).map(
+      (e) => e.encounterType,
+    ),
+  ).toEqual(['other']);
+});
+
+it('drops documentation-only encounters and Documentation from the rest', () => {
+  const encounters = [
+    encounter({ documentation: true }),
+    encounter({ documentation: true, careCoordination: true }),
+  ];
+
+  const result = reportEncounters(encounters, { ...NO_FILTERS, filterDocumentationTasks: true });
+
+  expect(result.map((e) => e.interventions)).toEqual([['Care Coordination']]);
+  expect(result[0].numberOfInterventions).toBe(1);
+});

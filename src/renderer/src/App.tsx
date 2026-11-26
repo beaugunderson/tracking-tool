@@ -19,7 +19,7 @@ import { FindBar } from './components/FindBar';
 import { FirstTimeSetup } from './FirstTimeSetup';
 import { formatDatabase, parseDate } from '../../shared/date-utils';
 import { GridReport } from './reporting/GridReport';
-import { InteractiveReport, ReportAudience } from './reporting/InteractiveReport';
+import { InteractiveReport, ReportAudience, ReportKind } from './reporting/InteractiveReport';
 import { LinkMrnReport } from './reporting/LinkMrnReport';
 import { MENTAL_HEALTH_FIELD_NAMES } from './patient-interventions';
 import { PageLoader } from './components/PageLoader';
@@ -60,6 +60,7 @@ enum Page {
   ReportInteractive,
   ReportLink,
   ChooseUser,
+  ReportOther,
 }
 
 const REPORT_PAGES = [
@@ -68,6 +69,7 @@ const REPORT_PAGES = [
   Page.ReportGrid,
   Page.ReportInteractive,
   Page.ReportLink,
+  Page.ReportOther,
 ];
 
 type AppState = {
@@ -352,12 +354,19 @@ export class App extends React.Component<{}, AppState> {
         return <LinkMrnReport />;
 
       case Page.ReportInteractive:
+      case Page.ReportOther: {
+        const kind = page === Page.ReportOther ? ReportKind.OTHER : ReportKind.ALL;
+
         return (
           <InteractiveReport
             audience={canSeeReporting() ? ReportAudience.ADMINISTRATOR : ReportAudience.INDIVIDUAL}
+            // a separate instance per report, so switching between them reloads
+            key={kind}
+            kind={kind}
             username={userName}
           />
         );
+      }
 
       case Page.EncounterFormPatient:
         return (
@@ -421,6 +430,8 @@ export class App extends React.Component<{}, AppState> {
   handleCrisisReportClick = () => this.handlePageChange(Page.ReportCrisis);
   handleGridReportClick = () => this.handlePageChange(Page.ReportGrid);
   handleInteracticeReportClick = () => this.handlePageChange(Page.ReportInteractive);
+  handleOtherReportClick = () => this.handlePageChange(Page.ReportOther);
+  handleLogClick = () => window.trackingTool.openLogFile();
   handleLinkMrnReportClick = () => this.handlePageChange(Page.ReportLink);
 
   render() {
@@ -519,10 +530,7 @@ export class App extends React.Component<{}, AppState> {
             {currentUserIn(['beau', 'lindce2']) && (
               <>
                 <div className="spacer" />
-                <div
-                  className="navigation-button"
-                  onClick={() => window.trackingTool.openLogFile()}
-                >
+                <div className="navigation-button" onClick={this.handleLogClick}>
                   <Icon name="file alternate outline" />
                   Log
                 </div>
@@ -541,6 +549,15 @@ export class App extends React.Component<{}, AppState> {
                 onClick={this.handleInteracticeReportClick}
               >
                 Interactive Report
+              </div>
+
+              <div
+                className={className('navigation-button', {
+                  active: page === Page.ReportOther,
+                })}
+                onClick={this.handleOtherReportClick}
+              >
+                Other Report
               </div>
 
               {canSeeReporting() && (
