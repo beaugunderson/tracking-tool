@@ -480,7 +480,6 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       height: 200,
       domain: WEEKDAYS,
       tickFormat: (day) => 'MTWTF'[Number(day) - 1],
-      yLabel: TIME_MEASURES.find(([measure]) => measure === this.state.timeMeasure)![1],
       measure: this.state.timeMeasure,
     });
 
@@ -494,7 +493,6 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       domain: INTERVENTION_BUCKETS,
       tickFormat: (count) =>
         Number(count) === MAX_INTERVENTIONS_BUCKET ? `${MAX_INTERVENTIONS_BUCKET}+` : `${count}`,
-      yLabel: 'Encounters',
     });
 
   buildTimeChart = (vg: VgApi) =>
@@ -507,7 +505,6 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       domain: TIME_BUCKETS,
       tickFormat: (minutes) =>
         Number(minutes) === TIME_BIN_MAX - TIME_BIN_WIDTH ? `${minutes}+` : `${minutes}`,
-      yLabel: 'Encounters',
     });
 
   row(
