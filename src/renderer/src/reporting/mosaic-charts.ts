@@ -190,6 +190,7 @@ type PlotElement = HTMLElement & {
  * across one bar per distinct list. An `unnest(col)` channel expression is aliased by channel
  * name instead, which groups correctly, but vgplot's toggle can't build a filter from an
  * expression; clicks here publish a list-membership filter on the column themselves.
+ * Upstream: https://github.com/uwdata/mosaic/issues/1432
  */
 export function listRowChart(vg: VgApi, options: RowChartOptions) {
   const { key, column, filters, width, height, clickable = true } = options;
