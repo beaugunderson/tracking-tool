@@ -3,7 +3,7 @@ import { ENCOUNTER_TABLE } from './encounter-table';
 import { format } from 'd3';
 import { makeClient, type MosaicClient } from '@uwdata/mosaic-core';
 import { reportCoordinator } from './duckdb';
-import { type SemanticWIDTHS, Statistic } from 'semantic-ui-react';
+import { Statistic } from 'semantic-ui-react';
 import { useEffect, useState } from 'react';
 import type { ReportFilters } from './mosaic-charts';
 
@@ -115,7 +115,7 @@ export function ReportStats({ totals, patients }: ReportStatsProps) {
   const stats = totals ? statsFor(totals, patients) : [];
 
   return (
-    <Statistic.Group size="small" widths={(stats.length || 1) as SemanticWIDTHS}>
+    <Statistic.Group className="report-stats" size="small">
       {stats.map(([label, value]) => (
         <Statistic key={label}>
           <Statistic.Value>{formatNumber(value)}</Statistic.Value>
