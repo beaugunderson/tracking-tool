@@ -46,7 +46,7 @@ type PlotInstance = {
   getAttribute(name: string): unknown;
   setAttribute(name: string, value: unknown): boolean;
   update(): void;
-  marks: { data?: { numRows: number } }[];
+  marks: { data?: { numRows: number; columns?: Record<string, unknown[]> } }[];
 };
 
 /**
@@ -60,6 +60,29 @@ function fitHeightToRows(element: Element) {
     const rows = plot.marks[0]?.data?.numRows;
 
     if (rows !== undefined && plot.setAttribute('height', rowChartHeight(rows))) {
+      plot.update();
+    }
+  }).observe(element, { childList: true });
+}
+
+/**
+ * Like fitHeightToRows, for a chart with a fixed category order: after each redraw it shows the
+ * categories that have bars, in that order, so an empty category leaves no blank slot.
+ */
+function fitOrderedRows(element: Element, column: Column, order: string[]) {
+  const plot = (element as Element & { value: PlotInstance }).value;
+  let shown = '';
+
+  new MutationObserver(() => {
+    // a y channel that names a field keeps that field's name in the query result
+    const present = new Set(plot.marks[0]?.data?.columns?.[column] ?? []);
+    const domain = order.filter((category) => present.has(category));
+    const key = JSON.stringify(domain);
+
+    if (domain.length > 0 && key !== shown) {
+      shown = key;
+      plot.setAttribute('yDomain', domain);
+      plot.setAttribute('height', rowChartHeight(domain.length));
       plot.update();
     }
   }).observe(element, { childList: true });
@@ -151,7 +174,7 @@ export interface RowChartOptions {
   width: number;
   height: number;
   measure?: Measure;
-  /** Fixed top-to-bottom order of categories; largest first when omitted. */
+  /** Top-to-bottom order of categories (those with no bars are left out); largest first when omitted. */
   order?: string[];
   /** Whether clicking a bar filters the other charts (default true). */
   clickable?: boolean;
@@ -219,8 +242,9 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
     vg.style(FONT),
   );
 
-  // a fixed order shows every category, unless there are no encounters at all
-  if (!order) {
+  if (order) {
+    fitOrderedRows(element, column, order);
+  } else {
     fitHeightToRows(element);
   }
   collapseWhenEmpty(element);

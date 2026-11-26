@@ -53,13 +53,16 @@ const OTHER_FIELD_MAPPING = zipObject(
   map(OTHER_ENCOUNTER_OPTIONS, 'name') as string[],
 );
 
-const GAD_PHQ_ORDER = [
+const PHQ_ORDER = [
   SCORE_SEVERE,
   SCORE_MODERATELY_SEVERE,
   SCORE_MODERATE,
   SCORE_MILD_MINIMAL_OR_NONE,
   SCORE_DECLINED,
 ];
+
+// scoreGad has no moderately severe band
+const GAD_ORDER = [SCORE_SEVERE, SCORE_MODERATE, SCORE_MILD_MINIMAL_OR_NONE, SCORE_DECLINED];
 
 const MOCA_ORDER = [SCORE_MAY_INDICATE_COGNITIVE_IMPAIRMENT, SCORE_NORMAL, SCORE_DECLINED];
 
@@ -514,7 +517,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     extra: Partial<Parameters<typeof rowChart>[1]> = {},
   ) {
     // A fixed order lists every category, including ones with no encounters
-    const rows = extra.order?.length ?? this.state.categoryCounts[column] ?? 0;
+    const rows = this.state.categoryCounts[column] ?? 0;
 
     return (vg: VgApi) =>
       rowChart(vg, {
@@ -749,12 +752,12 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
         {this.renderChart(
           'phq-chart',
           'PHQ Scores',
-          this.row('phq', 'phq', 4, { order: GAD_PHQ_ORDER }),
+          this.row('phq', 'phq', 4, { order: PHQ_ORDER }),
         )}
         {this.renderChart(
           'gad-chart',
           'GAD Scores',
-          this.row('gad', 'gad', 4, { order: GAD_PHQ_ORDER }),
+          this.row('gad', 'gad', 4, { order: GAD_ORDER }),
         )}
         {this.renderChart(
           'moca-chart',
