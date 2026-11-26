@@ -31,6 +31,18 @@ div.mosaic-chart {
   visibility: hidden;
 }
 
+/* a row chart with no bars in range; set by collapseWhenEmpty */
+.mosaic-empty svg {
+  display: none;
+}
+
+.mosaic-empty::after {
+  content: 'No encounters in this range';
+  display: block;
+  padding: 0.25em 0 1em;
+  color: #999;
+}
+
 /* labels sit on top of the bars; let clicks through to the bar underneath */
 .mosaic-chart svg text {
   pointer-events: none;
