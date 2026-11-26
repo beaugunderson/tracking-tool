@@ -11,7 +11,13 @@ import { transform } from './load-encounters';
 
 const log = { debug: (...args: unknown[]) => window.trackingTool.logDebug(...args) };
 
-const OVERFLOW_AUTO_STYLE: React.CSSProperties = { overflowX: 'auto' };
+/** Location, clinic and staff stay put while the months scroll. */
+const FROZEN_COLUMNS = 3;
+
+/** Room left below the grid so its scrollbar isn't flush with the window edge. */
+const BOTTOM_GAP = 16;
+
+const frozen = (column: number) => `frozen-column frozen-column-${column}`;
 
 function formatCount(count: number) {
   if (count === 0) {
@@ -37,7 +43,37 @@ export class GridReport extends React.Component<GridReportProps, GridReportState
     excludeDocumentationOnly: false,
   };
 
+  scrollRef = React.createRef<HTMLDivElement>();
+
   handlePrint = () => window.print();
+
+  /** Fits the scroll box to the window and pins each frozen column after the ones before it. */
+  layoutGrid = () => {
+    const scroll = this.scrollRef.current;
+
+    if (!scroll) {
+      return;
+    }
+
+    const top = scroll.getBoundingClientRect().top + window.scrollY;
+    scroll.style.maxHeight = `${window.innerHeight - top - BOTTOM_GAP}px`;
+
+    const headers = scroll.querySelectorAll<HTMLElement>('thead th');
+    let left = 0;
+
+    for (let column = 0; column < FROZEN_COLUMNS && column < headers.length; column++) {
+      scroll.style.setProperty(`--frozen-left-${column}`, `${left}px`);
+      left += headers[column].offsetWidth;
+    }
+  };
+
+  componentDidUpdate() {
+    this.layoutGrid();
+  }
+
+  componentWillUnmount() {
+    window.removeEventListener('resize', this.layoutGrid);
+  }
 
   changeExcludeDocumentationOnly: (
     event: React.FormEvent<HTMLInputElement>,
@@ -50,6 +86,7 @@ export class GridReport extends React.Component<GridReportProps, GridReportState
 
   async componentDidMount() {
     log.debug('GridReport: loading');
+    window.addEventListener('resize', this.layoutGrid);
     this.setState({ loadStartTime: Date.now() });
     try {
       const encounters = await transform(true, true, (loadProgress) =>
@@ -87,9 +124,9 @@ export class GridReport extends React.Component<GridReportProps, GridReportState
       <React.Fragment key={`${location}-${clinic}`}>
         {types.includes(ROW_TYPE.OSW) && (
           <Table.Row key={`${location}-${clinic}-non-interns`}>
-            <Table.Cell>{location}</Table.Cell>
-            <Table.Cell>{clinic}</Table.Cell>
-            <Table.Cell>OSW</Table.Cell>
+            <Table.Cell className={frozen(0)}>{location}</Table.Cell>
+            <Table.Cell className={frozen(1)}>{clinic}</Table.Cell>
+            <Table.Cell className={frozen(2)}>OSW</Table.Cell>
             {nonInterns.map((count, i) => (
               <Table.Cell key={format(months[i], 'yyyy-MM')} textAlign="right">
                 {formatCount(count)}
@@ -100,9 +137,9 @@ export class GridReport extends React.Component<GridReportProps, GridReportState
 
         {types.includes(ROW_TYPE.INTERNS) && (
           <Table.Row key={`${location}-${clinic}-interns`}>
-            <Table.Cell>{location}</Table.Cell>
-            <Table.Cell>{clinic}</Table.Cell>
-            <Table.Cell>Interns</Table.Cell>
+            <Table.Cell className={frozen(0)}>{location}</Table.Cell>
+            <Table.Cell className={frozen(1)}>{clinic}</Table.Cell>
+            <Table.Cell className={frozen(2)}>Interns</Table.Cell>
             {interns.map((count, i) => (
               <Table.Cell key={format(months[i], 'yyyy-MM')} textAlign="right">
                 {formatCount(count)}
@@ -113,9 +150,9 @@ export class GridReport extends React.Component<GridReportProps, GridReportState
 
         {types.includes(ROW_TYPE.STAFF_SUPPORT) && (
           <Table.Row key={`${location}-${clinic}-staff`}>
-            <Table.Cell>{location}</Table.Cell>
-            <Table.Cell>{clinic}</Table.Cell>
-            <Table.Cell>Staff Support</Table.Cell>
+            <Table.Cell className={frozen(0)}>{location}</Table.Cell>
+            <Table.Cell className={frozen(1)}>{clinic}</Table.Cell>
+            <Table.Cell className={frozen(2)}>Staff Support</Table.Cell>
             {staff.map((count, i) => (
               <Table.Cell key={format(months[i], 'yyyy-MM')} textAlign="right">
                 {formatCount(count)}
@@ -181,16 +218,18 @@ export class GridReport extends React.Component<GridReportProps, GridReportState
       <>
         {header}
 
-        <div style={OVERFLOW_AUTO_STYLE}>
-          <Table>
+        <div className="grid-report-scroll" ref={this.scrollRef}>
+          <Table unstackable>
             <Table.Header>
               <Table.Row>
-                <Table.HeaderCell>Location</Table.HeaderCell>
-                <Table.HeaderCell>Clinic</Table.HeaderCell>
-                <Table.HeaderCell>Staff</Table.HeaderCell>
+                <Table.HeaderCell className={frozen(0)}>Location</Table.HeaderCell>
+                <Table.HeaderCell className={frozen(1)}>Clinic</Table.HeaderCell>
+                <Table.HeaderCell className={frozen(2)}>Staff</Table.HeaderCell>
                 {months.map((month) => (
-                  <Table.HeaderCell key={format(month, 'yyyy-MM')} textAlign="right">
-                    {format(month, 'yyyy-MM')}
+                  <Table.HeaderCell key={format(month, 'yyyy-MM')}>
+                    {format(month, 'yyyy')}
+                    <br />
+                    {format(month, 'MM')}
                   </Table.HeaderCell>
                 ))}
               </Table.Row>
