@@ -13,6 +13,39 @@ const FONT = { fontSize: '13px', fontFamily: 'inherit' };
 
 export type Column = keyof typeof ENCOUNTER_COLUMNS;
 
+/** Height of one bar in a row chart, including the gap below it. */
+export const ROW_HEIGHT = 28;
+/** Height of a row chart's x axis and its margins. */
+export const ROW_CHART_AXIS_HEIGHT = 30;
+
+/** Row chart height for `rows` bars, so every chart's bars are the same thickness. */
+export function rowChartHeight(rows: number) {
+  return Math.max(rows, 1) * ROW_HEIGHT + ROW_CHART_AXIS_HEIGHT;
+}
+
+type PlotInstance = {
+  getAttribute(name: string): unknown;
+  setAttribute(name: string, value: unknown): boolean;
+  update(): void;
+  marks: { data?: { numRows: number } }[];
+};
+
+/**
+ * Resizes a row chart to the number of bars it shows after each redraw, so filtering a
+ * 90-provider chart down to a few providers shrinks it rather than drawing a few huge bars.
+ */
+function fitHeightToRows(element: Element) {
+  const plot = (element as Element & { value: PlotInstance }).value;
+
+  new MutationObserver(() => {
+    const rows = plot.marks[0]?.data?.numRows;
+
+    if (rows !== undefined && plot.setAttribute('height', rowChartHeight(rows))) {
+      plot.update();
+    }
+  }).observe(element, { childList: true });
+}
+
 /** What a bar's length counts. */
 export type Measure = 'encounters' | 'patients' | 'hours';
 
@@ -89,7 +122,7 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
   const selection = filters.chart(key);
   const from = () => vg.from(options.view ?? chartView(column), { filterBy: filters.crossfilter });
 
-  return vg.plot(
+  const element = vg.plot(
     vg.barX(from(), {
       x: value(),
       y: column,
@@ -133,6 +166,13 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
     vg.xTicks(4),
     vg.style(FONT),
   );
+
+  // a fixed order always shows every category
+  if (!order) {
+    fitHeightToRows(element);
+  }
+
+  return element;
 }
 
 type PlotElement = HTMLElement & {
@@ -194,6 +234,8 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
     vg.xTicks(4),
     vg.style(FONT),
   ) as PlotElement;
+
+  fitHeightToRows(element);
 
   if (!clickable) {
     return element;
