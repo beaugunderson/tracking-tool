@@ -20,7 +20,7 @@ import {
   TIME_BIN_MAX,
   TIME_BIN_WIDTH,
 } from './encounter-table';
-import { format, isWithinInterval, parse, subYears } from 'date-fns';
+import { format, parse, subYears } from 'date-fns';
 import { formatTotal, ReportStats, useTotals } from './ReportStats';
 import { loadEncounterRows } from './duckdb';
 import { map, maxBy, minBy, zipObject } from 'lodash';
@@ -29,6 +29,7 @@ import { monthRange, monthTitle } from './month-axis';
 import { MosaicPlot, type VgApi } from './MosaicPlot';
 import { OTHER_ENCOUNTER_OPTIONS } from '../forms/OtherEncounterForm';
 import { PageLoader } from '../components/PageLoader';
+import { reportEncounters } from './report-encounters';
 import {
   type ReportProgress,
   SCORE_DECLINED,
@@ -100,8 +101,17 @@ export enum ReportAudience {
   ADMINISTRATOR = 1,
 }
 
+/** Which encounters a report covers, and so which charts it draws. */
+export enum ReportKind {
+  /** Every encounter type. */
+  ALL = 0,
+  /** Other encounters only, with the charts that apply to them. */
+  OTHER = 1,
+}
+
 interface ReportProps {
   audience: ReportAudience;
+  kind: ReportKind;
   username: string;
 }
 
@@ -111,6 +121,8 @@ interface ReportState {
   encounters?: TransformedEncounter[];
   filterDocumentationTasks: boolean;
   forceIndividualView: boolean;
+  /** For individual users: show everyone's encounters, not just their own. */
+  includeEveryoneElse: boolean;
   hideDocumentationAndCareCoordination: boolean;
   hideSocialWorkers?: boolean;
   loadError?: string | null;
@@ -202,8 +214,8 @@ function TechniqueTotal({ filters }: { filters: ReportFilters }) {
   return <>{formatTotal(useTotals(filters)?.interventionTechniques)}</>;
 }
 
-function Stats({ filters }: { filters: ReportFilters }) {
-  return <ReportStats totals={useTotals(filters)} />;
+function Stats({ filters, patients }: { filters: ReportFilters; patients: boolean }) {
+  return <ReportStats patients={patients} totals={useTotals(filters)} />;
 }
 
 export class InteractiveReport extends React.Component<ReportProps, ReportState> {
@@ -216,6 +228,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     filterDocumentationTasks: false,
     forceIndividualView: false,
     hideDocumentationAndCareCoordination: false,
+    includeEveryoneElse: false,
     monthReadout: '',
     months: [],
     timeMeasure: 'encounters',
@@ -321,6 +334,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
         prevState.hideDocumentationAndCareCoordination ||
       this.state.filterDocumentationTasks !== prevState.filterDocumentationTasks ||
       this.state.forceIndividualView !== prevState.forceIndividualView ||
+      this.state.includeEveryoneElse !== prevState.includeEveryoneElse ||
       (this.state.dateFrom &&
         this.state.dateTo &&
         (this.state.dateFrom !== prevState.dateFrom || this.state.dateTo !== prevState.dateTo))
@@ -339,37 +353,21 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       filterDocumentationTasks,
       forceIndividualView,
       hideDocumentationAndCareCoordination,
+      includeEveryoneElse,
     } = this.state;
 
     if (!encounters) {
       return;
     }
 
-    let filteredEncounters = encounters;
-
-    if (dateFrom && dateTo) {
-      const from = parse(dateFrom, 'yyyy-MM-dd', new Date());
-      const to = parse(dateTo, 'yyyy-MM-dd', new Date());
-      filteredEncounters = encounters.filter((encounter) =>
-        isWithinInterval(encounter.parsedEncounterDate, { start: from, end: to }),
-      );
-    }
-
-    if (filterDocumentationTasks) {
-      filteredEncounters = filteredEncounters
-        .filter((encounter) => !encounter.documentationOnly)
-        .map((encounter) => {
-          const interventions = encounter.interventions.filter(
-            (intervention) => intervention !== 'Documentation',
-          );
-
-          return {
-            ...encounter,
-            interventions,
-            numberOfInterventions: interventions.length,
-          };
-        });
-    }
+    const filteredEncounters = reportEncounters(encounters, {
+      dateFrom,
+      dateTo,
+      filterDocumentationTasks,
+      onlyUsername:
+        audience === ReportAudience.INDIVIDUAL && !includeEveryoneElse ? username : undefined,
+      encounterType: this.props.kind === ReportKind.OTHER ? 'other' : undefined,
+    });
 
     const rows = filteredEncounters.map((encounter) =>
       encounterRow(encounter, {
@@ -412,6 +410,9 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     this.setState((state) => ({
       forceIndividualView: !state.forceIndividualView,
     }));
+
+  handleIncludeEveryoneElseChange = () =>
+    this.setState((state) => ({ includeEveryoneElse: !state.includeEveryoneElse }));
 
   handleHideDocumentationAndCareCoordinationChange = () =>
     this.setState((state) => ({
@@ -552,7 +553,6 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       encounters,
       filterDocumentationTasks,
       forceIndividualView,
-      hideDocumentationAndCareCoordination,
       hideSocialWorkers,
       version,
     } = this.state;
@@ -567,9 +567,10 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       );
     }
 
-    const { currentProvidersOnly, englishProficiencyOnly, timeMeasure, transplantOnly } =
+    const { englishProficiencyOnly, includeEveryoneElse, timeMeasure, transplantOnly } =
       this.state;
     const timeMeasureName = TIME_MEASURES.find(([measure]) => measure === timeMeasure)![1];
+    const isOtherReport = this.props.kind === ReportKind.OTHER;
 
     return (
       <div className={hideSocialWorkers ? 'hide-social-workers' : ''}>
@@ -596,11 +597,13 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
             All dates
           </Button>
 
-          <Checkbox
-            checked={filterDocumentationTasks}
-            label="Filter documentation-only encounters"
-            onChange={this.handleFilterDocumentationTasksChange}
-          />
+          {!isOtherReport && (
+            <Checkbox
+              checked={filterDocumentationTasks}
+              label="Filter documentation-only encounters"
+              onChange={this.handleFilterDocumentationTasksChange}
+            />
+          )}
 
           {audience === ReportAudience.ADMINISTRATOR && (
             <Checkbox
@@ -610,23 +613,35 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
             />
           )}
 
-          <Checkbox
-            checked={transplantOnly}
-            label="Transplant patients only"
-            onChange={this.handleTransplantOnlyChange}
-          />
+          {audience === ReportAudience.INDIVIDUAL && (
+            <Checkbox
+              checked={includeEveryoneElse}
+              label="Include everyone else"
+              onChange={this.handleIncludeEveryoneElseChange}
+            />
+          )}
 
-          <Checkbox
-            checked={englishProficiencyOnly}
-            label="LEP patients only"
-            onChange={this.handleEnglishProficiencyOnlyChange}
-          />
+          {!isOtherReport && (
+            <>
+              <Checkbox
+                checked={transplantOnly}
+                label="Transplant patients only"
+                onChange={this.handleTransplantOnlyChange}
+              />
+
+              <Checkbox
+                checked={englishProficiencyOnly}
+                label="LEP patients only"
+                onChange={this.handleEnglishProficiencyOnlyChange}
+              />
+            </>
+          )}
         </div>
 
         {version > 0 && (
           <>
             {/* not keyed by version: the previous totals stay up until the new ones arrive */}
-            <Stats filters={this.filters} />
+            <Stats filters={this.filters} patients={!isOtherReport} />
 
             <br />
 
@@ -637,16 +652,19 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
             <br />
 
             <Button.Group className="time-measure" size="mini">
-              {TIME_MEASURES.map(([measure, name]) => (
-                <Button
-                  active={measure === timeMeasure}
-                  key={measure}
-                  // eslint-disable-next-line react-perf/jsx-no-new-function-as-prop -- three buttons
-                  onClick={() => this.handleTimeMeasureChange(measure)}
-                >
-                  {name}
-                </Button>
-              ))}
+              {/* Other encounters have no patients to count */}
+              {TIME_MEASURES.filter(([measure]) => !isOtherReport || measure !== 'patients').map(
+                ([measure, name]) => (
+                  <Button
+                    active={measure === timeMeasure}
+                    key={measure}
+                    // eslint-disable-next-line react-perf/jsx-no-new-function-as-prop -- three buttons
+                    onClick={() => this.handleTimeMeasureChange(measure)}
+                  >
+                    {name}
+                  </Button>
+                ),
+              )}
             </Button.Group>
 
             {this.renderChart(
@@ -667,137 +685,167 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
               this.buildWeekdayChart,
               [timeMeasure],
             )}
-            {this.renderChart(
-              'number-of-interventions-chart',
-              'Number of Interventions per Encounter',
-              this.buildInterventionsPerEncounterChart,
-            )}
+            {!isOtherReport &&
+              this.renderChart(
+                'number-of-interventions-chart',
+                'Number of Interventions per Encounter',
+                this.buildInterventionsPerEncounterChart,
+              )}
             {this.renderChart('time-chart', 'Time Spent per Encounter', this.buildTimeChart)}
 
             <div className="clear" />
 
-            {this.renderChart('test-chart', 'Tests Given', this.row('tests', 'tests', 4))}
-            {this.renderChart(
-              'phq-chart',
-              'PHQ Scores',
-              this.row('phq', 'phq', 4, { order: GAD_PHQ_ORDER }),
-            )}
-            {this.renderChart(
-              'gad-chart',
-              'GAD Scores',
-              this.row('gad', 'gad', 4, { order: GAD_PHQ_ORDER }),
-            )}
-            {this.renderChart(
-              'moca-chart',
-              'MOCA Scores',
-              this.row('moca', 'moca', 4, { order: MOCA_ORDER }),
-            )}
-
-            <div className="clear" />
-
-            {this.renderChart(
-              'location-chart',
-              'Encounters per Location',
-              this.row('location', 'location', 3),
-            )}
-            {this.renderChart(
-              'clinic-chart',
-              'Encounters per Clinic',
-              this.row('clinic', 'clinic', 3),
-            )}
-            {this.renderChart(
-              'user-chart',
-              <>
-                Encounters per Social Worker &nbsp;&nbsp;&nbsp;
-                <Checkbox label="Hide" onChange={this.handleHideSocialWorkersChange} />
-              </>,
-              this.row('social_worker', 'social_worker', 3),
-            )}
-
-            <div className="clear" />
-
-            {this.renderChart(
-              'age-chart',
-              'Age (unique MRNs)',
-              this.row('age_bucket', 'age_bucket', 3, { measure: 'patients' }),
-            )}
-            {this.renderChart(
-              'diagnosis-chart',
-              'Diagnosis Type (unique MRNs)',
-              this.row('diagnosis_type', 'diagnosis_type', 3, {
-                measure: 'patients',
-              }),
-            )}
-            {this.renderChart(
-              'stage-chart',
-              'Stage (unique MRNs)',
-              this.row('stage', 'stage', 3, { measure: 'patients' }),
-            )}
-
-            <div className="clear" />
-
-            {this.renderChart(
-              'encounter-type-chart',
-              'Encounters per Type',
-              this.row('encounter_type', 'encounter_type', 3),
-            )}
-            {this.renderChart(
-              'other-category-chart',
-              'Other category (encounters)',
-              this.row('other_category', 'other_category', 3),
-            )}
-            {this.renderChart(
-              'other-category-time-chart',
-              'Other category (hours)',
-              this.row('other_category_hours', 'other_category', 3, {
-                measure: 'hours',
-              }),
-            )}
-
-            <div className="clear" />
-
-            {this.renderChart(
-              'doctor-chart',
-              <>
-                Primary Provider (unique MRNs) &nbsp;&nbsp;&nbsp;
-                <Checkbox
-                  checked={currentProvidersOnly}
-                  label="Current providers only"
-                  onChange={this.handleCurrentProvidersOnlyChange}
-                />
-              </>,
-              this.row('doctor', 'doctor', 2, {
-                measure: 'patients',
-                view: currentProvidersOnly ? CURRENT_PROVIDER_VIEW : undefined,
-              }),
-              [currentProvidersOnly],
-            )}
-            {this.renderChart(
-              'intervention-techniques-chart',
-              <>
-                Intervention techniques (encounters): <TechniqueTotal filters={this.filters} />
-              </>,
-              this.row('intervention_techniques', 'intervention_techniques', 2, {
-                clickable: false,
-              }),
-            )}
-            {this.renderChart(
-              'intervention-chart',
-              <>
-                Intervention (encounters) &nbsp;&nbsp;&nbsp;
-                <Checkbox
-                  checked={hideDocumentationAndCareCoordination}
-                  label="Hide Documentation and Care Coordination"
-                  onChange={this.handleHideDocumentationAndCareCoordinationChange}
-                />
-              </>,
-              this.row('interventions', 'interventions', 2),
-            )}
-
-            <div className="clear" />
+            {isOtherReport ? this.renderOtherCharts() : this.renderAllEncounterCharts()}
           </>
         )}
       </div>
+    );
+  }
+
+  /** The Other report's charts below the time charts. */
+  renderOtherCharts() {
+    return (
+      <>
+        {this.renderChart(
+          'other-category-chart',
+          'Other category (encounters)',
+          this.row('other_category', 'other_category', 2),
+        )}
+        {this.renderChart(
+          'other-category-time-chart',
+          'Other category (hours)',
+          this.row('other_category_hours', 'other_category', 2, { measure: 'hours' }),
+        )}
+
+        <div className="clear" />
+
+        {this.renderChart(
+          'location-chart',
+          'Encounters per Location',
+          this.row('location', 'location', 2),
+        )}
+        {this.renderSocialWorkerChart(2)}
+
+        <div className="clear" />
+      </>
+    );
+  }
+
+  renderSocialWorkerChart(columns: number) {
+    return this.renderChart(
+      'user-chart',
+      <>
+        Encounters per Social Worker &nbsp;&nbsp;&nbsp;
+        <Checkbox label="Hide" onChange={this.handleHideSocialWorkersChange} />
+      </>,
+      this.row('social_worker', 'social_worker', columns),
+    );
+  }
+
+  /** The Interactive Report's charts below the time charts. */
+  renderAllEncounterCharts() {
+    const { currentProvidersOnly, hideDocumentationAndCareCoordination } = this.state;
+
+    return (
+      <>
+        {this.renderChart('test-chart', 'Tests Given', this.row('tests', 'tests', 4))}
+        {this.renderChart(
+          'phq-chart',
+          'PHQ Scores',
+          this.row('phq', 'phq', 4, { order: GAD_PHQ_ORDER }),
+        )}
+        {this.renderChart(
+          'gad-chart',
+          'GAD Scores',
+          this.row('gad', 'gad', 4, { order: GAD_PHQ_ORDER }),
+        )}
+        {this.renderChart(
+          'moca-chart',
+          'MOCA Scores',
+          this.row('moca', 'moca', 4, { order: MOCA_ORDER }),
+        )}
+
+        <div className="clear" />
+
+        {this.renderChart(
+          'location-chart',
+          'Encounters per Location',
+          this.row('location', 'location', 3),
+        )}
+        {this.renderChart(
+          'clinic-chart',
+          'Encounters per Clinic',
+          this.row('clinic', 'clinic', 3),
+        )}
+        {this.renderSocialWorkerChart(3)}
+
+        <div className="clear" />
+
+        {this.renderChart(
+          'age-chart',
+          'Age (unique MRNs)',
+          this.row('age_bucket', 'age_bucket', 4, { measure: 'patients' }),
+        )}
+        {this.renderChart(
+          'diagnosis-chart',
+          'Diagnosis Type (unique MRNs)',
+          this.row('diagnosis_type', 'diagnosis_type', 4, {
+            measure: 'patients',
+          }),
+        )}
+        {this.renderChart(
+          'stage-chart',
+          'Stage (unique MRNs)',
+          this.row('stage', 'stage', 4, { measure: 'patients' }),
+        )}
+        {this.renderChart(
+          'encounter-type-chart',
+          'Encounters per Type',
+          this.row('encounter_type', 'encounter_type', 4),
+        )}
+
+        <div className="clear" />
+
+        {this.renderChart(
+          'doctor-chart',
+          <>
+            Primary Provider (unique MRNs) &nbsp;&nbsp;&nbsp;
+            <Checkbox
+              checked={currentProvidersOnly}
+              label="Current providers only"
+              onChange={this.handleCurrentProvidersOnlyChange}
+            />
+          </>,
+          this.row('doctor', 'doctor', 2, {
+            measure: 'patients',
+            view: currentProvidersOnly ? CURRENT_PROVIDER_VIEW : undefined,
+          }),
+          [currentProvidersOnly],
+        )}
+        {this.renderChart(
+          'intervention-techniques-chart',
+          <>
+            Intervention techniques (encounters): <TechniqueTotal filters={this.filters} />
+          </>,
+          this.row('intervention_techniques', 'intervention_techniques', 2, {
+            clickable: false,
+          }),
+        )}
+        {this.renderChart(
+          'intervention-chart',
+          <>
+            Intervention (encounters) &nbsp;&nbsp;&nbsp;
+            <Checkbox
+              checked={hideDocumentationAndCareCoordination}
+              label="Hide Documentation and Care Coordination"
+              onChange={this.handleHideDocumentationAndCareCoordinationChange}
+            />
+          </>,
+          this.row('interventions', 'interventions', 2),
+        )}
+
+        <div className="clear" />
+      </>
     );
   }
 }
