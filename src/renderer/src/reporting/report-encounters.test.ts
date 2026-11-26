@@ -39,14 +39,17 @@ it("keeps only one user's encounters, ignoring case", () => {
   ).toEqual(['Alice']);
 });
 
-it('keeps only one encounter type', () => {
-  const encounters = [encounter({}), encounter({ encounterType: 'other', activity: 'x' })];
+it('keeps only the listed encounter types', () => {
+  const encounters = [
+    encounter({}),
+    encounter({ encounterType: 'staff' }),
+    encounter({ encounterType: 'other', activity: 'x' }),
+  ];
+  const types = (encounterTypes: string[]) =>
+    reportEncounters(encounters, { ...NO_FILTERS, encounterTypes }).map((e) => e.encounterType);
 
-  expect(
-    reportEncounters(encounters, { ...NO_FILTERS, encounterType: 'other' }).map(
-      (e) => e.encounterType,
-    ),
-  ).toEqual(['other']);
+  expect(types(['other'])).toEqual(['other']);
+  expect(types(['patient', 'community', 'staff'])).toEqual(['patient', 'staff']);
 });
 
 it('drops documentation-only encounters and Documentation from the rest', () => {

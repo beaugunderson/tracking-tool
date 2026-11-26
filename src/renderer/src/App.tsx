@@ -355,7 +355,7 @@ export class App extends React.Component<{}, AppState> {
 
       case Page.ReportInteractive:
       case Page.ReportOther: {
-        const kind = page === Page.ReportOther ? ReportKind.OTHER : ReportKind.ALL;
+        const kind = page === Page.ReportOther ? ReportKind.OTHER : ReportKind.INTERACTIVE;
 
         return (
           <InteractiveReport
