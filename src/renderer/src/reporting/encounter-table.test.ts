@@ -1,0 +1,202 @@
+import { chartView, encounterRow, type EncounterRowOptions } from './encounter-table';
+import { encounterDatabase } from './duckdb-node';
+import { MENTAL_HEALTH_INTERVENTION_NAMES } from '../patient-interventions';
+import { OTHER_ENCOUNTER_OPTIONS } from '../forms/OtherEncounterForm';
+import { type RawEncounter, transformEncounter } from '../../../shared/transform';
+
+const ROUNDING = OTHER_ENCOUNTER_OPTIONS[0];
+
+const OPTIONS: EncounterRowOptions = {
+  mentalHealthInterventions: new Set(MENTAL_HEALTH_INTERVENTION_NAMES),
+  otherCategoryNames: { [ROUNDING.fieldName]: ROUNDING.name },
+  socialWorkerName: (username) => username.toUpperCase(),
+};
+
+function patient(overrides: Partial<RawEncounter> = {}): RawEncounter {
+  return {
+    _id: 'p',
+    username: 'alice',
+    encounterDate: '2026-11-18', // a Wednesday
+    encounterType: 'patient',
+    timeSpent: '45',
+    dateOfBirth: '1950-01-01',
+    mrn: '1001',
+    clinic: 'Medical Oncology',
+    location: 'First Hill',
+    md: ['Dr. A'],
+    diagnosisType: 'Malignant',
+    diagnosisStage: 'Early',
+    transplant: false,
+    limitedEnglishProficiency: true,
+    act: true,
+    documentation: true,
+    careCoordination: true,
+    phq: true,
+    phqScore: '22',
+    ...overrides,
+  };
+}
+
+function other(overrides: Partial<RawEncounter> = {}): RawEncounter {
+  return {
+    _id: 'o',
+    username: 'bob',
+    encounterDate: '2026-11-21', // a Saturday
+    encounterType: 'other',
+    timeSpent: '120',
+    location: 'First Hill',
+    activity: ROUNDING.fieldName,
+    ...overrides,
+  };
+}
+
+function row(raw: RawEncounter, options: Partial<EncounterRowOptions> = {}) {
+  return encounterRow(transformEncounter(raw), { ...OPTIONS, ...options });
+}
+
+it('fills patient columns for a patient encounter', () => {
+  const result = row(patient());
+
+  expect(result).toMatchObject({
+    encounter_date: '2026-11-18',
+    month: '2026-11',
+    weekday: 3,
+    interventions_bucket: 4,
+    time_bucket: 40,
+    minutes: 45,
+    mrn: '1001',
+    encounter_type: 'Patient',
+    social_worker: 'ALICE',
+    clinic: 'Medical Oncology',
+    doctor: 'Dr. A',
+    age_bucket: '>= 65 years',
+    diagnosis_type: 'Malignant',
+    stage: 'Early',
+    transplant: 'Non-transplant patient',
+    english_proficiency: 'LEP',
+    other_category: null,
+    tests: ['PHQ'],
+    intervention_techniques: ['ACT'],
+    intervention_technique_count: 1,
+  });
+  expect(result.phq).not.toBeNull();
+  expect(result.interventions).toEqual(
+    expect.arrayContaining(['Documentation', 'Care Coordination', 'Intervention techniques']),
+  );
+});
+
+it('leaves patient-only columns NULL for an Other encounter', () => {
+  expect(row(other())).toMatchObject({
+    weekday: null,
+    interventions_bucket: null,
+    time_bucket: 90,
+    mrn: null,
+    doctor: null,
+    age_bucket: null,
+    diagnosis_type: null,
+    stage: null,
+    transplant: null,
+    english_proficiency: null,
+    gad: null,
+    moca: null,
+    phq: null,
+    other_category: ROUNDING.name,
+    tests: [],
+    interventions: [],
+  });
+});
+
+it('uses NULL for a missing MRN instead of a placeholder', () => {
+  expect(row(patient({ mrn: '', providenceMrn: '' })).mrn).toBeNull();
+  expect(row(patient({ mrn: '', providenceMrn: '6001' })).mrn).toBe('6001');
+});
+
+it('drops Documentation and Care Coordination when asked', () => {
+  const result = row(patient(), { hideDocumentationAndCareCoordination: true });
+  expect(result.interventions).toEqual(['PHQ', 'Intervention techniques']);
+});
+
+it('groups everyone but the individual as "Everyone else"', () => {
+  expect(row(patient(), { individualUsername: 'alice' }).social_worker).toBe('ALICE');
+  expect(row(other(), { individualUsername: 'alice' }).social_worker).toBe('Everyone else');
+});
+
+it('counts each patient once, leaving out encounters without an MRN', async () => {
+  const db = await encounterDatabase([
+    row(patient({ _id: '1', mrn: '1001' })),
+    row(patient({ _id: '2', mrn: '1001' })),
+    row(patient({ _id: '3', mrn: '' })),
+    row(patient({ _id: '4', mrn: '' })),
+    row(other()),
+  ]);
+
+  expect(
+    db.query(
+      'SELECT age_bucket, count(DISTINCT mrn) AS patients FROM encounters ' +
+        'WHERE age_bucket IS NOT NULL GROUP BY age_bucket',
+    ),
+  ).toEqual([{ age_bucket: '>= 65 years', patients: 1 }]);
+});
+
+it('selecting an Other category leaves no patient data in any column', async () => {
+  const db = await encounterDatabase([row(patient()), row(patient({ _id: '2' })), row(other())]);
+
+  const [counts] = db.query(
+    `SELECT count(*) AS encounters, count(mrn) AS mrn, count(age_bucket) AS age,
+       count(diagnosis_type) AS diagnosis, count(stage) AS stage, count(transplant) AS transplant,
+       count(english_proficiency) AS lep, count(doctor) AS doctor, count(phq) AS phq,
+       count(clinic) AS clinic, sum(len(tests))::INTEGER AS tests,
+       sum(len(interventions))::INTEGER AS interventions
+     FROM encounters WHERE other_category = '${ROUNDING.name}'`,
+  );
+
+  expect(counts).toEqual({
+    encounters: 1,
+    mrn: 0,
+    age: 0,
+    diagnosis: 0,
+    stage: 0,
+    transplant: 0,
+    lep: 0,
+    doctor: 0,
+    phq: 0,
+    clinic: 0,
+    tests: 0,
+    interventions: 0,
+  });
+});
+
+it('chart views hold only the encounters with a value for that chart', async () => {
+  const db = await encounterDatabase([
+    row(patient({ _id: '1' })),
+    row(patient({ _id: '2', clinic: '' })),
+    row(other()),
+  ]);
+
+  expect(db.query(`SELECT clinic FROM ${chartView('clinic')}`)).toEqual([
+    { clinic: 'Medical Oncology' },
+  ]);
+  expect(db.query(`SELECT count(*) AS n FROM ${chartView('tests')}`)).toEqual([{ n: 2 }]);
+});
+
+it('filters and counts list columns the way vgplot queries them', async () => {
+  const db = await encounterDatabase([
+    row(patient({ _id: '1' })),
+    row(patient({ _id: '2', phq: false, gad: true, gadScore: '3' })),
+    row(other()),
+  ]);
+
+  expect(
+    db.query(
+      'SELECT UNNEST("tests") AS "tests", count(*) AS "x" FROM "encounters" ' +
+        'GROUP BY UNNEST("tests") ORDER BY "tests"',
+    ),
+  ).toEqual([
+    { tests: 'GAD', x: 1 },
+    { tests: 'PHQ', x: 1 },
+  ]);
+
+  expect(
+    db.query("SELECT count(*) AS n FROM encounters WHERE list_has_any(tests, ['PHQ'])"),
+  ).toEqual([{ n: 1 }]);
+});

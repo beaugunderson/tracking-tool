@@ -8,7 +8,10 @@ import contextMenu from 'electron-context-menu';
 contextMenu();
 
 let mainWindow: BrowserWindow | null = null;
-let showExitPrompt = true;
+
+// TRACKING_TOOL_NO_QUIT_PROMPT=1 skips the quit confirmation, so automated runs can close the app
+const quitPromptEnabled = !process.env.TRACKING_TOOL_NO_QUIT_PROMPT;
+let showExitPrompt = quitPromptEnabled;
 
 const createWindow = () => {
   mainWindow = new BrowserWindow({
@@ -90,7 +93,7 @@ const generateMenu = () => {
 };
 
 app.on('ready', () => {
-  showExitPrompt = true;
+  showExitPrompt = quitPromptEnabled;
 
   createWindow();
   generateMenu();
@@ -102,7 +105,7 @@ app.on('window-all-closed', () => {
 
 app.on('activate', () => {
   if (mainWindow === null) {
-    showExitPrompt = true;
+    showExitPrompt = quitPromptEnabled;
     createWindow();
   }
 });

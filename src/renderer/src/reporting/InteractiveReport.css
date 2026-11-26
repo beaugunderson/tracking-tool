@@ -1,4 +1,5 @@
-div.dc-chart {
+div.dc-chart,
+div.mosaic-chart {
   float: left;
 }
 
