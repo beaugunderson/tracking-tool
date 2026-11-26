@@ -1,6 +1,6 @@
 import './LinkMrnReport.css';
 import React, { useCallback } from 'react';
-import { Button, Checkbox, Input, Radio, Table } from 'semantic-ui-react';
+import { Button, Checkbox, Confirm, Input, Radio, Table } from 'semantic-ui-react';
 
 const log = { debug: (...args: unknown[]) => window.trackingTool.logDebug(...args) };
 import { chain, Dictionary, each, groupBy, map, sortBy } from 'lodash';
@@ -276,6 +276,22 @@ interface LinkMrnReportState {
   pendingMatchGroups: Group[];
   pendingMatchGroupsByType: Dictionary<Group[]>;
   saveStatuses: { [uniqueId: string]: SAVE_STATUS };
+  /** The fix waiting on the delete confirmation. */
+  confirmFixDeletion?: Fix | null;
+}
+
+/** The _id of each encounter's newest fix, the one reports apply. */
+export function fixesInEffect(fixes: Fix[]): Set<string | undefined> {
+  const newest = new Map<string, Fix>();
+
+  for (const fix of fixes) {
+    const current = newest.get(fix.uniqueId);
+    if (!current || new Date(fix.createdAt) >= new Date(current.createdAt)) {
+      newest.set(fix.uniqueId, fix);
+    }
+  }
+
+  return new Set([...newest.values()].map((fix) => fix._id));
 }
 
 type EncounterRowProps = {
@@ -480,6 +496,27 @@ export class LinkMrnReport extends React.Component<LinkMrnReportProps, LinkMrnRe
     }
   };
 
+  handleDeleteFixClick = (fix: Fix) => this.setState({ confirmFixDeletion: fix });
+
+  handleDeleteFixCancel = () => this.setState({ confirmFixDeletion: null });
+
+  handleDeleteFixConfirm = async () => {
+    const { confirmFixDeletion, mrnInferenceEnabled } = this.state;
+    this.setState({ confirmFixDeletion: null });
+
+    if (!confirmFixDeletion?._id) {
+      return;
+    }
+
+    try {
+      await window.trackingTool.fixesRemove(confirmFixDeletion._id);
+      // reload so the encounters show their data without the deleted fix
+      await this.loadEncounters(mrnInferenceEnabled);
+    } catch (err) {
+      this.setState({ error: err as Error });
+    }
+  };
+
   async loadEncounters(mapMrns: boolean) {
     this.setState({ encounters: null, fixes: null, loadStartTime: Date.now() }, async () => {
       try {
@@ -640,7 +677,7 @@ export class LinkMrnReport extends React.Component<LinkMrnReportProps, LinkMrnRe
   }
 
   renderShowFixes(header: React.ReactElement) {
-    const { fixes } = this.state;
+    const { confirmFixDeletion, fixes } = this.state;
 
     if (!fixes || fixes.length === 0) {
       return (
@@ -652,11 +689,26 @@ export class LinkMrnReport extends React.Component<LinkMrnReportProps, LinkMrnRe
       );
     }
 
+    const inEffect = fixesInEffect(fixes);
+
     return (
       <>
         {header}
 
         <h2>{fixes.length} fixes recorded</h2>
+
+        <p>
+          When an encounter has more than one fix, reports use the newest. Deleting it puts the one
+          before it back in effect.
+        </p>
+
+        <Confirm
+          open={Boolean(confirmFixDeletion)}
+          content="Delete this fix? Reports will go back to the encounter's previous fix, or its original data if it has none."
+          confirmButton="Delete"
+          onCancel={this.handleDeleteFixCancel}
+          onConfirm={this.handleDeleteFixConfirm}
+        />
 
         <Table>
           <Table.Header>
@@ -666,13 +718,15 @@ export class LinkMrnReport extends React.Component<LinkMrnReportProps, LinkMrnRe
               <Table.HeaderCell>Date of Birth</Table.HeaderCell>
               <Table.HeaderCell>Providence MRN</Table.HeaderCell>
               <Table.HeaderCell>Swedish MRN</Table.HeaderCell>
+              <Table.HeaderCell>In effect</Table.HeaderCell>
+              <Table.HeaderCell />
             </Table.Row>
           </Table.Header>
 
           <Table.Body>
             {sortBy(fixes, 'createdAt').map((fix, i) => {
               return (
-                <Table.Row key={i}>
+                <Table.Row key={fix._id ?? i}>
                   <Table.Cell>{formatDisplay(new Date(fix.createdAt))}</Table.Cell>
                   <Table.Cell>{fix.uniqueId}</Table.Cell>
                   <Table.Cell>
@@ -685,6 +739,14 @@ export class LinkMrnReport extends React.Component<LinkMrnReportProps, LinkMrnRe
                   </Table.Cell>
                   <Table.Cell>{fix.providenceMrn}</Table.Cell>
                   <Table.Cell>{fix.mrn}</Table.Cell>
+                  <Table.Cell>
+                    {inEffect.has(fix._id) ? 'Yes' : 'No, a newer fix replaced it'}
+                  </Table.Cell>
+                  <Table.Cell>
+                    <Button size="mini" onClick={() => this.handleDeleteFixClick(fix)}>
+                      Delete
+                    </Button>
+                  </Table.Cell>
                 </Table.Row>
               );
             })}

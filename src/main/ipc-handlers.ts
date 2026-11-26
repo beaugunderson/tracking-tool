@@ -183,6 +183,12 @@ ipcMain.handle('fixes:insert', async (_event, doc: object) => {
   });
 });
 
+ipcMain.handle('fixes:remove', async (_event, id: string) => {
+  if (!fixesDb) throw new Error('Fixes database not opened');
+
+  return fixesDb.removeAsync({ _id: id }, {});
+});
+
 ipcMain.handle('fixes:getAll', async () => {
   const rootPath = store.get('root-path') as string;
   const fixesFile = path.join(rootPath, 'fixes', 'fixes.json');

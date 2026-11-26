@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('trackingTool', {
   fixesOpen: () => ipcRenderer.invoke('fixes:open'),
   fixesInsert: (doc: object) => ipcRenderer.invoke('fixes:insert', doc),
   fixesGetAll: () => ipcRenderer.invoke('fixes:getAll'),
+  fixesRemove: (id: string) => ipcRenderer.invoke('fixes:remove', id),
 
   // Reporting
   reportTransform: (options: object) => ipcRenderer.invoke('reporting:transform', options),
