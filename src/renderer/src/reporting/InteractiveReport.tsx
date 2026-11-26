@@ -294,12 +294,8 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       () => this.applyCheckboxFilters(this.state),
     );
 
-  /** Switches what the month and weekday charts count; their own filters are cleared. */
-  handleTimeMeasureChange = (timeMeasure: Measure) => {
-    this.filters.chart('month').reset();
-    this.filters.chart('weekday').reset();
-    this.setState({ timeMeasure });
-  };
+  /** Switches what the month and weekday charts count; the rebuilt charts keep their filters. */
+  handleTimeMeasureChange = (timeMeasure: Measure) => this.setState({ timeMeasure });
 
   handleCurrentProvidersOnlyChange = () => {
     this.filters.chart('doctor').reset();
