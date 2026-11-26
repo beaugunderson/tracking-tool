@@ -199,19 +199,30 @@ export function chartView(column: keyof typeof ENCOUNTER_COLUMNS): string {
 /** The encounters whose primary provider is current. */
 export const CURRENT_PROVIDER_VIEW = `${ENCOUNTER_TABLE}_current_doctor`;
 
-/** SQL that creates one chart view per column, plus CURRENT_PROVIDER_VIEW. */
+/**
+ * A view's encounters that have an MRN. Charts counting patients draw from it, so encounters
+ * with no patient form no bar rather than a bar of zero patients.
+ */
+export function patientView(view: string): string {
+  return `${view}_patients`;
+}
+
+/** SQL that creates one chart view per column, plus CURRENT_PROVIDER_VIEW, each with its patientView. */
 export function createChartViewsSql(): string {
-  return [
-    ...Object.entries(ENCOUNTER_COLUMNS).map(([column, type]) => {
-      const hasValue = type.endsWith('[]') ? `len(${column}) > 0` : `${column} IS NOT NULL`;
-      return (
-        `CREATE OR REPLACE VIEW ${chartView(column as keyof typeof ENCOUNTER_COLUMNS)} AS ` +
-        `SELECT * FROM ${ENCOUNTER_TABLE} WHERE ${hasValue}`
-      );
-    }),
-    `CREATE OR REPLACE VIEW ${CURRENT_PROVIDER_VIEW} AS ` +
-      `SELECT * FROM ${ENCOUNTER_TABLE} WHERE current_provider`,
-  ].join(';\n');
+  const views: [string, string][] = [
+    ...Object.entries(ENCOUNTER_COLUMNS).map(([column, type]): [string, string] => [
+      chartView(column as keyof typeof ENCOUNTER_COLUMNS),
+      type.endsWith('[]') ? `len(${column}) > 0` : `${column} IS NOT NULL`,
+    ]),
+    [CURRENT_PROVIDER_VIEW, 'current_provider'],
+  ];
+
+  return views
+    .flatMap(([view, condition]) => [
+      `CREATE OR REPLACE VIEW ${view} AS SELECT * FROM ${ENCOUNTER_TABLE} WHERE ${condition}`,
+      `CREATE OR REPLACE VIEW ${patientView(view)} AS SELECT * FROM ${view} WHERE mrn IS NOT NULL`,
+    ])
+    .join(';\n');
 }
 
 /**

@@ -1,4 +1,10 @@
-import { chartView, encounterRow, type EncounterRowOptions } from './encounter-table';
+import {
+  chartView,
+  CURRENT_PROVIDER_VIEW,
+  encounterRow,
+  type EncounterRowOptions,
+  patientView,
+} from './encounter-table';
 import { encounterDatabase } from './duckdb-node';
 import { MENTAL_HEALTH_INTERVENTION_NAMES } from '../patient-interventions';
 import { OTHER_ENCOUNTER_OPTIONS } from '../forms/OtherEncounterForm';
@@ -188,6 +194,22 @@ it('chart views hold only the encounters with a value for that chart', async () 
     { clinic: 'Medical Oncology' },
   ]);
   expect(db.query(`SELECT count(*) AS n FROM ${chartView('tests')}`)).toEqual([{ n: 2 }]);
+});
+
+it('patient views drop the encounters without an MRN, so they form no zero-patient bars', async () => {
+  const db = await encounterDatabase([
+    row(patient({ _id: '1' })),
+    row(patient({ _id: '2', mrn: '', providenceMrn: '' })),
+    row(other()),
+  ]);
+
+  expect(db.query(`SELECT count(*) AS n FROM ${chartView('month')}`)).toEqual([{ n: 3 }]);
+  expect(db.query(`SELECT count(*) AS n FROM ${patientView(chartView('month'))}`)).toEqual([
+    { n: 1 },
+  ]);
+  expect(db.query(`SELECT count(*) AS n FROM ${patientView(CURRENT_PROVIDER_VIEW)}`)).toEqual(
+    db.query(`SELECT count(*) AS n FROM ${CURRENT_PROVIDER_VIEW} WHERE mrn IS NOT NULL`),
+  );
 });
 
 describe('list column queries', () => {
