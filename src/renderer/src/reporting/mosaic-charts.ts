@@ -3,6 +3,7 @@
  */
 import { chartView, ENCOUNTER_COLUMNS } from './encounter-table';
 import { clauseList, type MosaicClient, Selection } from '@uwdata/mosaic-core';
+import { format, ticks as niceTicks } from 'd3';
 import { monthTicks, showValueLabels } from './month-axis';
 import type { VgApi } from './MosaicPlot';
 
@@ -17,6 +18,24 @@ export type Column = keyof typeof ENCOUNTER_COLUMNS;
 export const ROW_HEIGHT = 28;
 /** Height of a row chart's x axis and its margins. */
 export const ROW_CHART_AXIS_HEIGHT = 30;
+
+/**
+ * A Plot tick interval for count axes: about `count` ticks, minus any fractional ones, so a
+ * chart whose longest bar is 2 ticks 0, 1, 2 rather than 0, 0.2, 0.4, ...
+ */
+export function wholeNumberTicks(count: number) {
+  return {
+    floor: (value: number) => value,
+    offset: (value: number) => value,
+    range: (min: number, max: number) => niceTicks(min, max, count).filter(Number.isInteger),
+  };
+}
+
+/** Labels for wholeNumberTicks; Plot formats interval ticks as 1.0, 2.0 without it. */
+const formatWholeNumber = format(',');
+
+/** Room above a column chart for half of the top tick label; the y inset holds the value labels. */
+const COLUMN_CHART_MARGIN_TOP = 8;
 
 /** Row chart height for `rows` bars, so every chart's bars are the same thickness. */
 export function rowChartHeight(rows: number) {
@@ -163,7 +182,8 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
     vg.yAxis(null),
     vg.xGrid(true),
     vg.xLabel(null),
-    vg.xTicks(4),
+    vg.xTicks(wholeNumberTicks(4)),
+    vg.xTickFormat(formatWholeNumber),
     vg.style(FONT),
   );
 
@@ -232,7 +252,8 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
     vg.yAxis(null),
     vg.xGrid(true),
     vg.xLabel(null),
-    vg.xTicks(4),
+    vg.xTicks(wholeNumberTicks(4)),
+    vg.xTickFormat(formatWholeNumber),
     vg.style(FONT),
   ) as PlotElement;
 
@@ -330,11 +351,13 @@ export function columnChart(vg: VgApi, options: ColumnChartOptions) {
     // the chart title says what the bars count
     vg.yLabel(null),
     vg.yGrid(true),
-    vg.yTicks(5),
+    vg.yTicks(wholeNumberTicks(5)),
+    vg.yTickFormat(formatWholeNumber),
     vg.yNice(true),
     vg.yInsetTop(14),
     vg.width(width),
     vg.height(height),
+    vg.marginTop(COLUMN_CHART_MARGIN_TOP),
     vg.marginLeft(48),
     vg.style(FONT),
   );
@@ -418,11 +441,13 @@ export function monthChart(vg: VgApi, options: MonthChartOptions) {
     vg.xLabel(null),
     vg.yLabel(null),
     vg.yGrid(true),
-    vg.yTicks(5),
+    vg.yTicks(wholeNumberTicks(5)),
+    vg.yTickFormat(formatWholeNumber),
     vg.yNice(true),
     vg.yInsetTop(14),
     vg.width(width),
     vg.height(height),
+    vg.marginTop(COLUMN_CHART_MARGIN_TOP),
     vg.marginLeft(marginLeft),
     vg.marginRight(marginRight),
     vg.style(FONT),
