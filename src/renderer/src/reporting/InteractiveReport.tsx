@@ -106,11 +106,16 @@ export enum ReportAudience {
 
 /** Which encounters a report covers, and so which charts it draws. */
 export enum ReportKind {
-  /** Every encounter type. */
-  ALL = 0,
+  /** Patient, Community and Staff encounters; Other encounters have their own report. */
+  INTERACTIVE = 0,
   /** Other encounters only, with the charts that apply to them. */
   OTHER = 1,
 }
+
+const REPORT_ENCOUNTER_TYPES: Record<ReportKind, string[]> = {
+  [ReportKind.INTERACTIVE]: ['patient', 'community', 'staff'],
+  [ReportKind.OTHER]: ['other'],
+};
 
 interface ReportProps {
   audience: ReportAudience;
@@ -369,7 +374,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       filterDocumentationTasks,
       onlyUsername:
         audience === ReportAudience.INDIVIDUAL && !includeEveryoneElse ? username : undefined,
-      encounterType: this.props.kind === ReportKind.OTHER ? 'other' : undefined,
+      encounterTypes: REPORT_ENCOUNTER_TYPES[this.props.kind],
     });
 
     const rows = filteredEncounters.map((encounter) =>

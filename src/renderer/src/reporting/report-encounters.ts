@@ -9,8 +9,8 @@ export interface ReportEncounterOptions {
   filterDocumentationTasks: boolean;
   /** Keeps only this user's encounters. */
   onlyUsername?: string;
-  /** Keeps only encounters of this type. */
-  encounterType?: TransformedEncounter['encounterType'];
+  /** Keeps only encounters of these types. */
+  encounterTypes?: string[];
 }
 
 /** The encounters a report shows, given the controls above its charts. */
@@ -21,7 +21,7 @@ export function reportEncounters(
     dateTo,
     filterDocumentationTasks,
     onlyUsername,
-    encounterType,
+    encounterTypes,
   }: ReportEncounterOptions,
 ): TransformedEncounter[] {
   let result = encounters;
@@ -39,8 +39,8 @@ export function reportEncounters(
     result = result.filter((encounter) => encounter.username?.toLowerCase() === username);
   }
 
-  if (encounterType !== undefined) {
-    result = result.filter((encounter) => encounter.encounterType === encounterType);
+  if (encounterTypes !== undefined) {
+    result = result.filter((encounter) => encounterTypes.includes(encounter.encounterType));
   }
 
   if (filterDocumentationTasks) {
