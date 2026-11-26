@@ -71,6 +71,8 @@ export interface RowChartOptions {
   order?: string[];
   /** Whether clicking a bar filters the other charts (default true). */
   clickable?: boolean;
+  /** Table or view to draw from; the column's chart view when omitted. */
+  view?: string;
 }
 
 /**
@@ -85,9 +87,10 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
   const { key, column, filters, width, height, order, clickable = true } = options;
   const value = () => measure(vg, options.measure ?? 'encounters');
   const selection = filters.chart(key);
+  const from = () => vg.from(options.view ?? chartView(column), { filterBy: filters.crossfilter });
 
   return vg.plot(
-    vg.barX(source(vg, column, filters), {
+    vg.barX(from(), {
       x: value(),
       y: column,
       fill: BAR_COLOR,
@@ -102,7 +105,7 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
           vg.highlight({ by: selection, fill: UNSELECTED_COLOR }),
         ]
       : []),
-    vg.text(source(vg, column, filters), {
+    vg.text(from(), {
       x: 0,
       y: column,
       text: column,
@@ -110,7 +113,7 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
       dx: 8,
       fill: 'black',
     }),
-    vg.text(source(vg, column, filters), {
+    vg.text(from(), {
       x: 0,
       y: column,
       text: value(),

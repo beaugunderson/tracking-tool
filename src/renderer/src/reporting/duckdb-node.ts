@@ -25,8 +25,16 @@ function plain(value: unknown): unknown {
     return Number(value);
   }
 
-  if (value && typeof value === 'object' && 'toArray' in value) {
-    return Array.from((value as { toArray(): unknown[] }).toArray(), plain);
+  if (value && typeof value === 'object') {
+    // Arrow lists
+    if ('toArray' in value && !(Symbol.toPrimitive in value)) {
+      return Array.from((value as { toArray(): unknown[] }).toArray(), plain);
+    }
+
+    // Arrow 128-bit integers (DuckDB's sum of INTEGER) convert with Number()
+    if (Symbol.toPrimitive in value) {
+      return Number(value);
+    }
   }
 
   return value;
@@ -52,12 +60,12 @@ export async function encounterDatabase(rows: EncounterRow[]): Promise<TestDatab
 
   return {
     query(sql: string) {
-      return connection
-        .query(sql)
+      const table = connection.query(sql);
+      const names = table.schema.fields.map((field) => field.name);
+
+      return table
         .toArray()
-        .map((row) =>
-          Object.fromEntries(Object.entries(row.toJSON()).map(([k, v]) => [k, plain(v)])),
-        );
+        .map((row) => Object.fromEntries(names.map((name) => [name, plain(row[name])])));
     },
   };
 }

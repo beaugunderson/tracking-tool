@@ -16,6 +16,8 @@ export interface Totals {
   patientMinutes: number;
   patients: number;
   interventionTechniques: number;
+  interventions: number;
+  minutes: number;
 }
 
 /** The query behind the report's totals, filtered by every chart's selection. */
@@ -27,6 +29,8 @@ export function totalsQuery(filter: unknown) {
       patientMinutes: sql`coalesce(sum(minutes) FILTER (WHERE mrn IS NOT NULL), 0)`,
       patients: count('mrn').distinct(),
       interventionTechniques: sql`coalesce(${sum('intervention_technique_count')}, 0)`,
+      interventions: sql`coalesce(${sum('intervention_count')}, 0)`,
+      minutes: sql`coalesce(${sum('minutes')}, 0)`,
     })
     .where(filter as never);
 }
@@ -59,6 +63,8 @@ export function useTotals(filters: ReportFilters): Totals | undefined {
             patientMinutes: Number(row.patientMinutes),
             patients: Number(row.patients),
             interventionTechniques: Number(row.interventionTechniques),
+            interventions: Number(row.interventions),
+            minutes: Number(row.minutes),
           });
         },
       });
@@ -81,7 +87,9 @@ export function ReportStats({ totals }: ReportStatsProps) {
   const stats: [string, number][] = totals
     ? [
         ['Total encounters', totals.encounters],
-        ['Average minutes/entry', ratio(totals.patientMinutes, totals.patientEncounters)],
+        ['Total interventions', totals.interventions],
+        ['Total hours', totals.minutes / 60],
+        ['Average minutes/encounter', ratio(totals.patientMinutes, totals.patientEncounters)],
         ['Average encounters/patient', ratio(totals.patientEncounters, totals.patients)],
         ['Average minutes/patient', ratio(totals.patientMinutes, totals.patients)],
         ['Unique Patients (MRNs)', totals.patients],
@@ -89,7 +97,7 @@ export function ReportStats({ totals }: ReportStatsProps) {
     : [];
 
   return (
-    <Statistic.Group widths="5">
+    <Statistic.Group size="small" widths="7">
       {stats.map(([label, value]) => (
         <Statistic key={label}>
           <Statistic.Value>{formatNumber(value)}</Statistic.Value>
