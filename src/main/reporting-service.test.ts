@@ -6,8 +6,65 @@ import {
   applyMigrationsInMemory,
   normalizeGlobPattern,
   openDataStore,
+  transform,
   usernameFromEncounterPath,
 } from './reporting-service';
+
+describe('transform fixes', () => {
+  let rootPath: string;
+
+  beforeEach(() => {
+    rootPath = fs.mkdtempSync(path.join(os.tmpdir(), 'fixes-test-'));
+    fs.mkdirSync(path.join(rootPath, 'alice'));
+    fs.mkdirSync(path.join(rootPath, 'fixes'));
+    fs.writeFileSync(
+      path.join(rootPath, 'alice', 'encounters.json'),
+      `${JSON.stringify({
+        _id: 'e1',
+        encounterType: 'patient',
+        encounterDate: '2026-11-18',
+        dateOfBirth: '1960-01-01',
+        mrn: '1000001',
+      })}\n`,
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(rootPath, { recursive: true, force: true });
+  });
+
+  function writeFixes(lines: object[]) {
+    fs.writeFileSync(
+      path.join(rootPath, 'fixes', 'fixes.json'),
+      lines.map((line) => `${JSON.stringify(line)}\n`).join(''),
+    );
+  }
+
+  async function fixedMrn() {
+    const [encounter] = await transform({ rootPath, mapMrns: false });
+    return encounter.mrn;
+  }
+
+  it('applies the newest fix for an encounter, whatever order the file holds them in', async () => {
+    // reopening the fixes file rewrites it sorted by _id, which is random, not by date
+    writeFixes([
+      { _id: 'aaa', uniqueId: 'alice-e1', mrn: '1000003', createdAt: { $$date: 2000 } },
+      { _id: 'zzz', uniqueId: 'alice-e1', mrn: '1000002', createdAt: { $$date: 1000 } },
+    ]);
+
+    expect(await fixedMrn()).toBe('1000003');
+  });
+
+  it('stops applying a deleted fix, falling back to the one before it', async () => {
+    writeFixes([
+      { _id: 'aaa', uniqueId: 'alice-e1', mrn: '1000002', createdAt: { $$date: 1000 } },
+      { _id: 'zzz', uniqueId: 'alice-e1', mrn: '1000003', createdAt: { $$date: 2000 } },
+      { _id: 'zzz', $$deleted: true },
+    ]);
+
+    expect(await fixedMrn()).toBe('1000002');
+  });
+});
 
 describe('normalizeGlobPattern', () => {
   it('converts Windows backslashes to forward slashes', () => {

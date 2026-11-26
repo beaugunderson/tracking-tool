@@ -218,6 +218,12 @@ function parseNedbContent<T extends { _id?: string }>(content: string): T[] {
   return Array.from(byId.values());
 }
 
+/** When a fix was made; read straight from the file, NeDB stores dates as {"$$date": ms}. */
+function fixTime(fix: Fix): number {
+  const createdAt = fix.createdAt as unknown as { $$date?: number } | undefined;
+  return createdAt?.$$date ?? 0;
+}
+
 /** Read and parse a NeDB file directly, bypassing the NeDB engine. */
 function readNedbFileDirect<T extends { _id?: string }>(filename: string): T[] {
   if (!fs.existsSync(filename)) return [];
@@ -278,8 +284,10 @@ export async function transform({
     const fixesFilePath = path.join(rootPath, 'fixes', 'fixes.json');
     const fixes = readNedbFileDirect<Fix>(fixesFilePath);
     fixesByUniqueId = new Map();
+    // NeDB rewrites the file sorted by _id on every open, so file order says nothing about age
     for (const fix of fixes) {
-      if (fix.uniqueId) {
+      const current = fix.uniqueId ? fixesByUniqueId.get(fix.uniqueId) : undefined;
+      if (fix.uniqueId && (!current || fixTime(fix) >= fixTime(current))) {
         fixesByUniqueId.set(fix.uniqueId, fix);
       }
     }
