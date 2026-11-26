@@ -66,6 +66,22 @@ function fitHeightToRows(element: Element) {
 }
 
 /**
+ * Swaps a row chart with no bars for a one-line "No encounters in this range" (styled by
+ * .mosaic-empty), rather than leaving its full height blank.
+ */
+function collapseWhenEmpty(element: Element) {
+  const host = element as HTMLElement & { value: PlotInstance };
+  const plot = host.value;
+
+  new MutationObserver(() => {
+    const empty = plot.marks[0]?.data?.numRows === 0;
+    host.classList.toggle('mosaic-empty', empty);
+    // keeps the chart's column width once its svg is hidden, so the charts beside it stay put
+    host.style.width = empty ? `${plot.getAttribute('width')}px` : '';
+  }).observe(host, { childList: true });
+}
+
+/**
  * x = 0, written as an aggregate so a text mark groups by category like the bars beside it.
  * A plain 0 has no aggregate, so Mosaic would query one row per encounter and stack hundreds
  * of copies of each label.
@@ -196,10 +212,11 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
     vg.style(FONT),
   );
 
-  // a fixed order always shows every category
+  // a fixed order shows every category, unless there are no encounters at all
   if (!order) {
     fitHeightToRows(element);
   }
+  collapseWhenEmpty(element);
 
   return element;
 }
@@ -267,6 +284,7 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
   ) as PlotElement;
 
   fitHeightToRows(element);
+  collapseWhenEmpty(element);
 
   if (!clickable) {
     return element;
