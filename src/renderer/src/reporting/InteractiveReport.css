@@ -2,6 +2,23 @@ div.mosaic-chart {
   float: left;
 }
 
+/* equal columns that wrap as the window narrows; long labels wrap inside their own column */
+.ui.statistics.report-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1em 1.5em;
+  margin: 1em 0;
+}
+
+.ui.statistics.report-stats > .statistic {
+  margin: 0;
+}
+
+.ui.statistics.report-stats > .statistic > .label {
+  white-space: normal;
+  line-height: 1.3;
+}
+
 .mosaic-plot-host {
   position: relative;
 }
