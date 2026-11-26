@@ -1,4 +1,14 @@
-import { constructPendingMatchGroups } from './LinkMrnReport';
+import { constructPendingMatchGroups, fixesInEffect } from './LinkMrnReport';
+
+it("marks each encounter's newest fix as the one in effect", () => {
+  const fixes = [
+    { _id: 'aaa', uniqueId: 'alice-e1', createdAt: new Date(2000) },
+    { _id: 'zzz', uniqueId: 'alice-e1', createdAt: new Date(1000) },
+    { _id: 'mmm', uniqueId: 'alice-e2', createdAt: new Date(1000) },
+  ];
+
+  expect(fixesInEffect(fixes)).toEqual(new Set(['aaa', 'mmm']));
+});
 import { EXCLUDE_STRING_VALUE, type TransformedEncounter } from '../../../shared/transform';
 
 describe('constructPendingMatches', () => {

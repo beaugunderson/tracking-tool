@@ -48,6 +48,8 @@ interface TrackingToolAPI {
   fixesOpen(): Promise<void>;
   fixesInsert(doc: Fix): Promise<Fix>;
   fixesGetAll(): Promise<Fix[]>;
+  /** Deletes one fix by its _id; returns how many were removed. */
+  fixesRemove(id: string): Promise<number>;
 
   // Reporting
   reportTransform(options: { mapMrns?: boolean; fixMrns?: boolean }): Promise<string>;

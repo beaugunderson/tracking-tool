@@ -1,4 +1,5 @@
 export type Fix = {
+  _id?: string;
   createdAt?: Date;
   modifiedAt?: Date;
 
