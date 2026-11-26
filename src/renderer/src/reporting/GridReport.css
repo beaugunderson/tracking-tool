@@ -1,3 +1,67 @@
 .count {
   color: #aaa;
 }
+
+/*
+ * The grid scrolls inside a box that ends at the bottom of the window, so its horizontal
+ * scrollbar is always on screen; overflow: scroll keeps Windows from hiding it.
+ */
+.grid-report-scroll {
+  overflow: scroll;
+}
+
+/* Semantic's own table border would scroll away with the cells; the cell borders stay */
+.grid-report-scroll .ui.table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.grid-report-scroll .ui.table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* GridReport measures the first three columns and sets their offsets */
+.grid-report-scroll .ui.table .frozen-column {
+  position: sticky;
+  z-index: 1;
+  background: #fff;
+  white-space: nowrap;
+}
+
+.grid-report-scroll .ui.table .frozen-column-0 {
+  left: var(--frozen-left-0);
+}
+
+.grid-report-scroll .ui.table .frozen-column-1 {
+  left: var(--frozen-left-1);
+}
+
+.grid-report-scroll .ui.table .frozen-column-2 {
+  left: var(--frozen-left-2);
+}
+
+.grid-report-scroll .ui.table thead th.frozen-column {
+  z-index: 3;
+  text-align: left;
+  background: #f9fafb;
+}
+
+.grid-report-scroll .ui.table .frozen-column-2 {
+  box-shadow: inset -1px 0 0 rgba(34, 36, 38, 0.15);
+}
+
+@media print {
+  .grid-report-scroll {
+    overflow: visible;
+    max-height: none !important;
+  }
+
+  .grid-report-scroll .ui.table thead th,
+  .grid-report-scroll .ui.table .frozen-column {
+    position: static;
+  }
+}
