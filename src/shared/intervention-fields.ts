@@ -25,6 +25,7 @@ export const INTERVENTION_FIELDS: InterventionField[] = [
   { fieldName: 'adultProtection', name: 'Adult Protection' },
   { fieldName: 'childProtection', name: 'Child Protection' },
   { fieldName: 'interpersonalViolence', name: 'Interpersonal Violence' },
+  { fieldName: 'wellnessCheck', name: 'Wellness Check' },
   { fieldName: 'mandmMortalityAndMorbidity', name: 'M&M (Mortality and Morbidity)' },
 
   // Support Group Screening
@@ -64,6 +65,7 @@ export const INTERVENTION_FIELDS: InterventionField[] = [
   { fieldName: 'phq', name: 'PHQ' },
   { fieldName: 'gad', name: 'GAD' },
   { fieldName: 'moca', name: 'MoCA' },
+  { fieldName: 'otherAssessment', name: 'Other Assessment' },
 
   // Care Coordination
   { fieldName: 'customerService', name: 'Patient Relations' },

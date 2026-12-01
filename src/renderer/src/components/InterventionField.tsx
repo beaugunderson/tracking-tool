@@ -5,7 +5,7 @@ import { InfoButtonLabel } from '../InfoButtonLabel';
 type InterventionFieldProps = {
   activeInfoButton: string | null;
   checked: boolean;
-  description: React.ReactNode;
+  description?: React.ReactNode;
   disabled?: boolean;
   fieldName: string;
   name: string;

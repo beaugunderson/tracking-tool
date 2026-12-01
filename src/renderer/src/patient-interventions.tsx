@@ -13,7 +13,7 @@ type InterventionOption = {
 
 type UnprocessedIntervention = {
   community?: true;
-  description: React.ReactNode;
+  description?: React.ReactNode;
   fieldName?: string;
   name: string;
   scored?: true;
@@ -95,6 +95,10 @@ const CRISIS = {
     {
       name: 'Interpersonal Violence',
       description: 'Assessment, support, referral related to domestic violence',
+      community: true,
+    },
+    {
+      name: 'Wellness Check',
       community: true,
     },
     {
@@ -263,6 +267,10 @@ const PSYCHOLOGICAL = {
       description:
         'Mark when you have completed a MoCA with the patient in the encounter you are tracking, input the score',
       scored: true,
+    },
+
+    {
+      name: 'Other Assessment',
     },
   ]),
 };
@@ -534,7 +542,9 @@ interventionGroups.forEach((column) => {
             {intervention.description}
           </>
         ),
-        text: `${intervention.name} ${intervention.description}`,
+        text: intervention.description
+          ? `${intervention.name} ${intervention.description}`
+          : intervention.name,
         value: intervention.fieldName,
       };
 
@@ -592,6 +602,7 @@ export type InitialInterventionValues = {
   narrative: boolean;
   neuroCognitiveTesting: boolean;
   newDiagnosis: boolean;
+  otherAssessment: boolean;
   otherCommunityResources: boolean;
   otherMedicalBills: boolean;
   otherMentalHealthIntervention: boolean;
@@ -617,6 +628,7 @@ export type InitialInterventionValues = {
   swedishFinancialAssistance: boolean;
   transplantAssessment: boolean;
   transportation: boolean;
+  wellnessCheck: boolean;
 
   // old fields
   advancedIllness?: boolean;
@@ -652,6 +664,7 @@ export type InitialCommunityInterventionValues = {
   suicidehomicide: boolean;
   supportForChildren: boolean;
   transportation: boolean;
+  wellnessCheck: boolean;
 };
 
 export const initialInterventionValues: InitialInterventionValues =

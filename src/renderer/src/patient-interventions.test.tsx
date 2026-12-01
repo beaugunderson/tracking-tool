@@ -1,6 +1,43 @@
-import { nameToFieldName } from './patient-interventions';
+import {
+  COMMUNITY_INTERVENTIONS,
+  interventionGroups,
+  interventionOptions,
+  nameToFieldName,
+} from './patient-interventions';
+
+function groupOf(name: string) {
+  return interventionGroups
+    .flat()
+    .find((group) => group.interventions.some((intervention) => intervention.name === name))
+    ?.label;
+}
+
+it('offers Wellness Check on both forms and Other Assessment on the patient form only', () => {
+  const community = COMMUNITY_INTERVENTIONS.map((intervention) => intervention.name);
+
+  expect(groupOf('Wellness Check')).toBe('Crisis');
+  expect(community).toContain('Wellness Check');
+
+  expect(groupOf('Other Assessment')).toBe('Psychological, Emotional');
+  expect(community).not.toContain('Other Assessment');
+});
+
+it('searches an intervention without a description by its name alone', () => {
+  const texts = interventionOptions.map((option) => option.text);
+
+  expect(texts).toContain('Wellness Check');
+  expect(texts.filter((text) => text.includes('undefined'))).toEqual([]);
+});
 
 const testCases = [
+  {
+    name: 'Wellness Check',
+    fieldName: 'wellnessCheck',
+  },
+  {
+    name: 'Other Assessment',
+    fieldName: 'otherAssessment',
+  },
   {
     name: 'Distress Screen',
     fieldName: 'distressScreen',

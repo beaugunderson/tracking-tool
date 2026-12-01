@@ -13,7 +13,7 @@ export type EncounterFormProps = {
 
 export type Intervention = {
   name: string;
-  description: React.ReactNode;
+  description?: React.ReactNode;
 
   fieldName: string;
   community?: boolean;
