@@ -206,6 +206,7 @@ describe('App page navigation', () => {
       expect(screen.getByText('Interactive Report')).toBeInTheDocument();
       expect(screen.getByText('Intervention Report')).toBeInTheDocument();
       expect(screen.getByText('Monthly Report')).toBeInTheDocument();
+      expect(screen.getByText('Supervisory Report')).toBeInTheDocument();
     });
 
     it('audit-report admin sees Data Audit and Link MRN report links', async () => {
@@ -237,6 +238,7 @@ describe('App page navigation', () => {
       expect(screen.queryByText('Link MRN Report')).not.toBeInTheDocument();
       expect(screen.queryByText('Intervention Report')).not.toBeInTheDocument();
       expect(screen.queryByText('Monthly Report')).not.toBeInTheDocument();
+      expect(screen.queryByText('Supervisory Report')).not.toBeInTheDocument();
     });
   });
 });
