@@ -127,6 +127,35 @@ export const INTERNS = [
   'yvonne.bergholm',
 ];
 
+/**
+ * Names, as they appear in USERNAMES, of the social workers on the current team. The reports
+ * offer "Current team only" when this has names in it.
+ */
+export const CURRENT_TEAM: string[] = [
+  'Anna Yeom',
+  'Beatrice Terino',
+  'Brooks Vander Wel',
+  'Carolyn Maret',
+  'Caryn Stewart',
+  'Danielle McLaughlin',
+  'Dora Xie',
+  'Elizabeth Hoffmeyer',
+  'Eowyn Black',
+  'Hannah Sjogren',
+  'Jennifer Nordstrom-Lozano',
+  'Lauren Zemer',
+  'Lisa Leitzelar',
+  'Marilyn Oakes-Greenspan',
+  'Mark Filler',
+  'Rachel Cox',
+  'Sabrina Figueroa',
+  'Samuel Jonas',
+  'Shannon Youmans',
+  'Steven Robinson',
+  'Sumaya Abdulkadir',
+  'Sylvia Farias',
+];
+
 export function isIntern(username: string | null, encounterDate: string): boolean {
   const lowercaseUsername = (username || '').toLowerCase();
   const date = parseISO(encounterDate);
