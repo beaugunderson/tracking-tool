@@ -1,4 +1,5 @@
 import { isWithinInterval, parse } from 'date-fns';
+import { usernameToName } from '../usernames';
 import type { TransformedEncounter } from '../../../shared/transform';
 
 export interface ReportEncounterOptions {
@@ -9,6 +10,8 @@ export interface ReportEncounterOptions {
   filterDocumentationTasks: boolean;
   /** Keeps only this user's encounters. */
   onlyUsername?: string;
+  /** Keeps only these social workers' encounters, by name since one person can have two usernames. */
+  onlySocialWorkers?: string[];
   /** Keeps only encounters of these types. */
   encounterTypes?: string[];
 }
@@ -21,6 +24,7 @@ export function reportEncounters(
     dateTo,
     filterDocumentationTasks,
     onlyUsername,
+    onlySocialWorkers,
     encounterTypes,
   }: ReportEncounterOptions,
 ): TransformedEncounter[] {
@@ -37,6 +41,12 @@ export function reportEncounters(
   if (onlyUsername !== undefined) {
     const username = onlyUsername.toLowerCase();
     result = result.filter((encounter) => encounter.username?.toLowerCase() === username);
+  }
+
+  if (onlySocialWorkers !== undefined) {
+    result = result.filter((encounter) =>
+      onlySocialWorkers.includes(usernameToName(encounter.username ?? '')),
+    );
   }
 
   if (encounterTypes !== undefined) {

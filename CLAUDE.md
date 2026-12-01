@@ -60,7 +60,7 @@ pnpm dist-win       # package Windows (CI)
 - `src/renderer/src/components/FindBar.tsx` - Find-in-page UI using built-in `webContents.findInPage()` via IPC
 - `src/renderer/src/options.ts` - Clinic/location/diagnosis options, monthly report grid config
 - `src/renderer/src/doctors.ts` - Provider list with active/inactive status
-- `src/renderer/src/usernames.ts` - Username-to-name mapping, intern tracking with date-based transitions
+- `src/renderer/src/usernames.ts` - Username-to-name mapping, intern tracking with date-based transitions, current team (by name, since one person can have two usernames)
 - `src/renderer/src/shared-fields.tsx` - Reusable form field components
 - `src/renderer/src/constants.ts` - Date formats, tracking start date
 - `src/main/index.ts` - Electron main process (contextIsolation: true, nodeIntegration: false)
