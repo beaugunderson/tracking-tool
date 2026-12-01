@@ -25,6 +25,7 @@ import { MENTAL_HEALTH_FIELD_NAMES } from './patient-interventions';
 import { PageLoader } from './components/PageLoader';
 import { PatientEncounter, PatientEncounterForm } from './forms/PatientEncounterForm';
 import { StaffEncounter, StaffEncounterForm } from './forms/StaffEncounterForm';
+import { SupervisoryReport } from './reporting/SupervisoryReport';
 import { transformEncounter, transformEncounters } from '../../shared/transform';
 
 function currentUserIn(users: string[]) {
@@ -61,6 +62,7 @@ enum Page {
   ReportLink,
   ChooseUser,
   ReportOther,
+  ReportSupervisory,
 }
 
 const REPORT_PAGES = [
@@ -70,6 +72,7 @@ const REPORT_PAGES = [
   Page.ReportInteractive,
   Page.ReportLink,
   Page.ReportOther,
+  Page.ReportSupervisory,
 ];
 
 type AppState = {
@@ -353,6 +356,9 @@ export class App extends React.Component<{}, AppState> {
       case Page.ReportLink:
         return <LinkMrnReport />;
 
+      case Page.ReportSupervisory:
+        return <SupervisoryReport />;
+
       case Page.ReportInteractive:
       case Page.ReportOther: {
         const kind = page === Page.ReportOther ? ReportKind.OTHER : ReportKind.INTERACTIVE;
@@ -431,6 +437,7 @@ export class App extends React.Component<{}, AppState> {
   handleGridReportClick = () => this.handlePageChange(Page.ReportGrid);
   handleInteracticeReportClick = () => this.handlePageChange(Page.ReportInteractive);
   handleOtherReportClick = () => this.handlePageChange(Page.ReportOther);
+  handleSupervisoryReportClick = () => this.handlePageChange(Page.ReportSupervisory);
   handleLogClick = () => window.trackingTool.openLogFile();
   handleLinkMrnReportClick = () => this.handlePageChange(Page.ReportLink);
 
@@ -589,6 +596,15 @@ export class App extends React.Component<{}, AppState> {
                     onClick={this.handleGridReportClick}
                   >
                     Monthly Report
+                  </div>
+
+                  <div
+                    className={className('navigation-button', {
+                      active: page === Page.ReportSupervisory,
+                    })}
+                    onClick={this.handleSupervisoryReportClick}
+                  >
+                    Supervisory Report
                   </div>
 
                   {canSeeAuditReport() && (
