@@ -70,6 +70,8 @@ export type PatientEncounter = InitialInterventionValues & {
   numberOfTasks: string;
   patientName: string;
   providenceMrn: string;
+  psychosocialCompleted: boolean;
+  psychosocialCompletedDate: string;
   timeSpent: string;
   transplant: boolean;
 };
@@ -88,6 +90,8 @@ export const INITIAL_VALUES = (): PatientEncounter => ({
   numberOfTasks: LEGACY_NUMBER_OF_TASKS,
   patientName: '',
   providenceMrn: '',
+  psychosocialCompleted: false,
+  psychosocialCompletedDate: '',
   timeSpent: '',
   transplant: false,
 
@@ -295,6 +299,16 @@ function UnwrappedPatientEncounterForm({
         errors.encounterDate = 'Must be on or newer than 12/01/2018';
       }
 
+      if (values.psychosocialCompleted) {
+        const parsedPsychosocialDate = parseDate(values.psychosocialCompletedDate);
+
+        if (!parsedPsychosocialDate) {
+          errors.psychosocialCompletedDate = 'Must be a valid date';
+        } else if (isAfter(parsedPsychosocialDate, new Date())) {
+          errors.psychosocialCompletedDate = 'Must be today or before';
+        }
+      }
+
       const parsedDateOfBirth = parseDate(values.dateOfBirth);
 
       if (!parsedDateOfBirth) {
@@ -409,6 +423,8 @@ function UnwrappedPatientEncounterForm({
         md: enc.md,
         diagnosisType: enc.diagnosisType,
         diagnosisStage: enc.diagnosisStage,
+        psychosocialCompleted: !!enc.psychosocialCompleted,
+        psychosocialCompletedDate: enc.psychosocialCompletedDate || '',
         transplant: !!enc.transplant,
       });
 
@@ -513,6 +529,16 @@ function UnwrappedPatientEncounterForm({
       setFieldValue('clinic', '');
     },
     [setFieldValue],
+  );
+
+  const handlePsychosocialCompletedChange = useCallback(
+    (_e: React.SyntheticEvent, data: { checked?: boolean }) =>
+      setValues({
+        ...values,
+        psychosocialCompleted: !!data.checked,
+        psychosocialCompletedDate: '',
+      }),
+    [setValues, values],
   );
 
   const handlePatientAddition = useCallback(
@@ -862,6 +888,32 @@ function UnwrappedPatientEncounterForm({
           onChange={handleChange}
           checked={values.limitedEnglishProficiency}
         />
+
+        <Form.Field
+          control={Checkbox}
+          disabled={!values.patientName}
+          id="input-psychosocial-completed"
+          label="Psychosocial completed"
+          name="psychosocialCompleted"
+          onBlur={handleBlur}
+          onChange={handlePsychosocialCompletedChange}
+          checked={!!values.psychosocialCompleted}
+        />
+
+        {values.psychosocialCompleted && (
+          <Form.Field
+            control={Input}
+            disabled={!values.patientName}
+            error={!!(touched.psychosocialCompletedDate && errors.psychosocialCompletedDate)}
+            id="input-psychosocial-completed-date"
+            label="Psychosocial Date"
+            name="psychosocialCompletedDate"
+            onBlur={handleBlur}
+            onChange={handleChange}
+            type="date"
+            value={values.psychosocialCompletedDate}
+          />
+        )}
       </Form.Group>
 
       <Divider hidden />
