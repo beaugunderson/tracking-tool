@@ -66,6 +66,7 @@ pnpm dist-win       # package Windows (CI)
 - `src/main/index.ts` - Electron main process (contextIsolation: true, nodeIntegration: false)
 - `src/preload/index.ts` - Context bridge exposing `window.trackingTool`
 - `src/main/ipc-handlers.ts` - IPC handler registrations
+- `src/main/encounter-search.ts` - Builds the NeDB query for the Encounters page and patient form searches
 - `src/main/reporting-service.ts` - Reporting pipeline and data migrations (main process)
 - `electron.vite.config.ts` - electron-vite config (main, preload, renderer)
 - `vitest.config.ts` - Vitest config

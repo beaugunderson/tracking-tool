@@ -86,6 +86,66 @@ describe('App page navigation', () => {
     });
   });
 
+  describe('provider search', () => {
+    async function searchProviders(container: HTMLElement, value: string) {
+      await act(async () => {
+        fireEvent.change(container.querySelector('#encounter-provider-input')!, {
+          target: { value },
+        });
+      });
+    }
+
+    const lastSearch = () => vi.mocked(window.trackingTool.dbSearch).mock.lastCall![0];
+
+    it("lists all of an encounter's providers", async () => {
+      setupMocks({ rootPath: '/some/path', username: 'testuser' });
+      vi.mocked(window.trackingTool.dbSearch).mockResolvedValue([
+        {
+          ...PATIENT_INITIAL_VALUES(),
+          _id: 'a',
+          patientName: 'Example, Pat',
+          md: ['Alassas, Mohamed', 'Agena, Joanna'],
+        },
+      ]);
+
+      await renderApp();
+
+      expect(screen.getByText('Alassas, Mohamed; Agena, Joanna')).toBeInTheDocument();
+    });
+
+    it('searches by provider until cleared', async () => {
+      setupMocks({ rootPath: '/some/path', username: 'testuser' });
+
+      const { container } = await renderApp();
+
+      await searchProviders(container, 'agena');
+      expect(lastSearch()).toMatchObject({ encounterType: 'All', providerPattern: 'agena' });
+
+      await act(async () => {
+        fireEvent.click(
+          container.querySelector('#encounter-provider-input')!.parentElement!.querySelector('i')!,
+        );
+      });
+      expect(lastSearch()).toMatchObject({ providerPattern: '' });
+    });
+
+    it('leaves the provider out when searching a type that has none', async () => {
+      setupMocks({ rootPath: '/some/path', username: 'testuser' });
+
+      const { container } = await renderApp();
+
+      await searchProviders(container, 'agena');
+      await act(async () => {
+        fireEvent.click(screen.getByRole('option', { name: 'Community' }));
+      });
+
+      expect(lastSearch()).toMatchObject({
+        encounterType: 'Community',
+        providerPattern: undefined,
+      });
+    });
+  });
+
   describe('navigating to encounter forms', () => {
     let container: HTMLElement;
 

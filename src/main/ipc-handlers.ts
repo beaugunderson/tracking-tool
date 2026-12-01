@@ -7,6 +7,7 @@ import path from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, shell } from 'electron';
 
 import * as reportingService from './reporting-service';
+import { type EncounterSearch, searchCriteria } from './encounter-search';
 import { encryptedEncounterCacheStore } from './encounter-cache-store';
 import { projectEncounter } from '../shared/report-fields';
 
@@ -17,10 +18,6 @@ log.info(`Config: ${store.path}`);
 
 let encountersDb: DataStore | null = null;
 let fixesDb: DataStore | null = null;
-
-function escapeRegExp(string: string) {
-  return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 // --- App info ---
 
@@ -69,41 +66,16 @@ ipcMain.handle('db:open', async (_event, username: string) => {
   log.debug('db:open: migrations complete');
 });
 
-ipcMain.handle(
-  'db:search',
-  async (
-    _event,
-    params: {
-      encounterType?: string;
-      patientNamePattern?: string;
-      encounterDate?: string;
-    },
-  ) => {
-    if (!encountersDb) throw new Error('Database not opened');
+ipcMain.handle('db:search', async (_event, params: EncounterSearch) => {
+  if (!encountersDb) throw new Error('Database not opened');
 
-    const { encounterType, patientNamePattern, encounterDate } = params;
-    const criteria: Record<string, unknown> = { encounterType: { $exists: true } };
-
-    if (encounterType && encounterType !== 'All') {
-      criteria.encounterType = encounterType.toLowerCase();
-    }
-
-    if (patientNamePattern) {
-      criteria.patientName = new RegExp(escapeRegExp(patientNamePattern), 'i');
-    }
-
-    if (encounterDate) {
-      criteria.encounterDate = encounterDate;
-    }
-
-    return new Promise((resolve, reject) => {
-      encountersDb!.find(criteria).exec((err: Error | null, docs: unknown[]) => {
-        if (err) reject(err);
-        else resolve(docs);
-      });
+  return new Promise((resolve, reject) => {
+    encountersDb!.find(searchCriteria(params)).exec((err: Error | null, docs: unknown[]) => {
+      if (err) reject(err);
+      else resolve(docs);
     });
-  },
-);
+  });
+});
 
 ipcMain.handle('db:findAll', async () => {
   if (!encountersDb) throw new Error('Database not opened');
