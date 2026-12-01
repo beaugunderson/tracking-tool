@@ -2,6 +2,7 @@ import './App.scss';
 
 import className from 'classnames';
 import React from 'react';
+import { AnnualGoalReport } from './reporting/AnnualGoalReport';
 import { Button, Confirm, Dropdown, Icon, Input, Statistic, Table } from 'semantic-ui-react';
 import { chain, sumBy } from 'lodash';
 import { ChooseUserForm } from './ChooseUserForm';
@@ -63,6 +64,7 @@ enum Page {
   ChooseUser,
   ReportOther,
   ReportSupervisory,
+  ReportAnnualGoal,
 }
 
 const REPORT_PAGES = [
@@ -73,6 +75,7 @@ const REPORT_PAGES = [
   Page.ReportLink,
   Page.ReportOther,
   Page.ReportSupervisory,
+  Page.ReportAnnualGoal,
 ];
 
 type AppState = {
@@ -359,6 +362,9 @@ export class App extends React.Component<{}, AppState> {
       case Page.ReportSupervisory:
         return <SupervisoryReport />;
 
+      case Page.ReportAnnualGoal:
+        return <AnnualGoalReport />;
+
       case Page.ReportInteractive:
       case Page.ReportOther: {
         const kind = page === Page.ReportOther ? ReportKind.OTHER : ReportKind.INTERACTIVE;
@@ -438,6 +444,7 @@ export class App extends React.Component<{}, AppState> {
   handleInteracticeReportClick = () => this.handlePageChange(Page.ReportInteractive);
   handleOtherReportClick = () => this.handlePageChange(Page.ReportOther);
   handleSupervisoryReportClick = () => this.handlePageChange(Page.ReportSupervisory);
+  handleAnnualGoalReportClick = () => this.handlePageChange(Page.ReportAnnualGoal);
   handleLogClick = () => window.trackingTool.openLogFile();
   handleLinkMrnReportClick = () => this.handlePageChange(Page.ReportLink);
 
@@ -605,6 +612,15 @@ export class App extends React.Component<{}, AppState> {
                     onClick={this.handleSupervisoryReportClick}
                   >
                     Supervisory Report
+                  </div>
+
+                  <div
+                    className={className('navigation-button', {
+                      active: page === Page.ReportAnnualGoal,
+                    })}
+                    onClick={this.handleAnnualGoalReportClick}
+                  >
+                    Annual Goal Report
                   </div>
 
                   {canSeeAuditReport() && (
