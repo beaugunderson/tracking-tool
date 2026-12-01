@@ -117,12 +117,14 @@ body {
 
 #encounter-type-dropdown,
 #encounter-patient-input,
+#encounter-provider-input,
 #encounter-date-input {
   margin-left: -12px;
   margin-right: 12px;
 }
 
-#encounter-patient-input + .icon {
+#encounter-patient-input + .icon,
+#encounter-provider-input + .icon {
   margin-right: 12px;
 }
 

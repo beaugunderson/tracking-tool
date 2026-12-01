@@ -37,6 +37,7 @@ interface TrackingToolAPI {
   dbSearch(params: {
     encounterType?: string;
     patientNamePattern?: string;
+    providerPattern?: string;
     encounterDate?: string;
   }): Promise<Encounter[]>;
   dbFindAll(): Promise<Encounter[]>;

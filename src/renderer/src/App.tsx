@@ -85,6 +85,7 @@ type AppState = {
   encounters: Encounter[];
   encounterSearchDate: string;
   encounterSearchPatientName: string;
+  encounterSearchProvider: string;
   encounterSearchType: string;
   error?: string | Error;
   gads: number;
@@ -118,6 +119,7 @@ export class App extends React.Component<{}, AppState> {
     encounters: [],
     encounterSearchDate: '',
     encounterSearchPatientName: '',
+    encounterSearchProvider: '',
     encounterSearchType: 'All',
     loading: true,
     page: Page.Encounters,
@@ -156,20 +158,29 @@ export class App extends React.Component<{}, AppState> {
     this.setState({ page: this.encounterToPage(encounter), encounter });
 
   searchPatients = async () => {
-    const { encounterSearchDate, encounterSearchPatientName, encounterSearchType } = this.state;
+    const {
+      encounterSearchDate,
+      encounterSearchPatientName,
+      encounterSearchProvider,
+      encounterSearchType,
+    } = this.state;
 
     const parsedSearchDate = parseDate(encounterSearchDate);
 
     const isDefaultCriteria =
-      encounterSearchType === 'All' && !encounterSearchPatientName && !parsedSearchDate;
+      encounterSearchType === 'All' &&
+      !encounterSearchPatientName &&
+      !encounterSearchProvider &&
+      !parsedSearchDate;
+
+    // only patient encounters have a patient and providers
+    const includesPatients = encounterSearchType === 'All' || encounterSearchType === 'Patient';
 
     try {
       const docs = await window.trackingTool.dbSearch({
         encounterType: encounterSearchType,
-        patientNamePattern:
-          encounterSearchType === 'All' || encounterSearchType === 'Patient'
-            ? encounterSearchPatientName
-            : undefined,
+        patientNamePattern: includesPatients ? encounterSearchPatientName : undefined,
+        providerPattern: includesPatients ? encounterSearchProvider : undefined,
         encounterDate: parsedSearchDate ? formatDatabase(parsedSearchDate) : undefined,
       });
 
@@ -271,6 +282,7 @@ export class App extends React.Component<{}, AppState> {
       (this.state.page === Page.Encounters && prevState.page !== Page.Encounters) ||
       this.state.encounterSearchDate !== prevState.encounterSearchDate ||
       this.state.encounterSearchPatientName !== prevState.encounterSearchPatientName ||
+      this.state.encounterSearchProvider !== prevState.encounterSearchProvider ||
       this.state.encounterSearchType !== prevState.encounterSearchType
     ) {
       this.searchPatients();
@@ -306,6 +318,15 @@ export class App extends React.Component<{}, AppState> {
     this.setState({ encounterSearchPatientName: value });
   };
 
+  handleClearProviderSearch = () => this.setState({ encounterSearchProvider: '' });
+
+  handleEncounterSearchProviderChange = (
+    _e: React.SyntheticEvent,
+    { value }: { value: string },
+  ) => {
+    this.setState({ encounterSearchProvider: value });
+  };
+
   handleConfirmCancel = () => this.setState({ confirmDeletion: null });
 
   handleConfirmDelete = async () => {
@@ -324,6 +345,8 @@ export class App extends React.Component<{}, AppState> {
   };
 
   clearSearchIcon = (<Icon link name="delete" onClick={this.handleClearPatientNameSearch} />);
+
+  clearProviderSearchIcon = (<Icon link name="delete" onClick={this.handleClearProviderSearch} />);
 
   handleFirstTimeSetupComplete = () =>
     this.initialize().then(() => this.setState({ page: Page.Encounters }));
@@ -700,8 +723,18 @@ export class App extends React.Component<{}, AppState> {
                   id="encounter-patient-input"
                   fluid
                   onChange={this.handleEncounterSearchPatientNameChange}
-                  placeholder="Search..."
+                  placeholder="Search patients..."
                   value={this.state.encounterSearchPatientName}
+                />
+              </Table.HeaderCell>
+              <Table.HeaderCell width={3}>
+                <Input
+                  icon={this.clearProviderSearchIcon}
+                  id="encounter-provider-input"
+                  fluid
+                  onChange={this.handleEncounterSearchProviderChange}
+                  placeholder="Search providers..."
+                  value={this.state.encounterSearchProvider}
                 />
               </Table.HeaderCell>
               <Table.HeaderCell width={2}>Clinic or Activity</Table.HeaderCell>
@@ -740,6 +773,7 @@ export class App extends React.Component<{}, AppState> {
                     {(row.gad || row.phq || row.moca) && <Icon name="clipboard check" />}
                   </Table.Cell>
                   <Table.Cell>{row.patientName as string}</Table.Cell>
+                  <Table.Cell>{((row.md as string[]) ?? []).join('; ')}</Table.Cell>
                   <Table.Cell>
                     {(row.clinic as string) || fieldNameToName(row.activity as string)}
                   </Table.Cell>
