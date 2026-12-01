@@ -181,6 +181,12 @@ body {
   }
 }
 
+// Narrow enough for all eight reports to fit in the default 1280px window
+#report-navigation .navigation-button {
+  width: 11em !important;
+  padding: 1em 0.5em !important;
+}
+
 $button-color: #bbb;
 
 $button-hover: color.adjust($button-color, $lightness: -10%);

@@ -49,7 +49,7 @@ pnpm dist-win       # package Windows (CI)
 - `src/renderer/src/App.tsx` - Main app component, page routing (enum-based, no router), encounter list
 - `src/renderer/src/main.tsx` - Entry point (renders App into #root)
 - `src/renderer/src/forms/` - Encounter forms: Patient, Community, Staff, Other (all use Formik + withFormik HOC)
-- `src/renderer/src/reporting/` - Reports: InteractiveReport (Mosaic charts), CrisisReport, DataAuditReport, GridReport, LinkMrnReport
+- `src/renderer/src/reporting/` - Reports: InteractiveReport (Mosaic charts), CrisisReport, DataAuditReport, GridReport, LinkMrnReport, SupervisoryReport, AnnualGoalReport
   - `encounter-table.ts` turns encounters into DuckDB rows (NULL where a value doesn't apply) and defines one view per chart column; `duckdb.ts` loads them; `mosaic-charts.ts` builds the charts; `ReportStats.tsx` computes the totals
   - Never publish a selection update while a chart's marks are still initializing (built but not yet drawn): the selection's update queue then waits forever and every chart freezes. `MosaicPlot` hands filters to a rebuilt chart only after its first draw
   - Charts over list columns (tests, interventions) use `listRowChart`: vgplot's `unnest` source option groups by the list instead of its values (uwdata/mosaic#1432; once fixed, `rowChart` with `unnest` can replace it)
