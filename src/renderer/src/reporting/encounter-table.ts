@@ -3,6 +3,7 @@
  * interactive report queries. A value that does not belong in a chart (a weekend day, a
  * non-patient encounter's age, a missing MRN) is NULL, and each chart leaves NULLs out.
  */
+import { DOCTORS } from '../doctors';
 import {
   EXCLUDE_NUMBER_VALUE,
   EXCLUDE_STRING_VALUE,
@@ -10,7 +11,6 @@ import {
 } from '../../../shared/transform';
 import { format, getISODay } from 'date-fns';
 import { isBoolean, isString } from 'lodash';
-import { isInactive } from '../doctors';
 import type { Coordinator } from '@uwdata/mosaic-core';
 
 export const ENCOUNTER_TABLE = 'encounters';
@@ -47,7 +47,8 @@ export const ENCOUNTER_COLUMNS = {
   location: 'VARCHAR',
   clinic: 'VARCHAR',
   doctor: 'VARCHAR',
-  current_provider: 'BOOLEAN',
+  doctor_secondary: 'VARCHAR',
+  doctor_tertiary: 'VARCHAR',
   age_bucket: 'VARCHAR',
   diagnosis_type: 'VARCHAR',
   stage: 'VARCHAR',
@@ -160,8 +161,6 @@ export function encounterRow(
     mentalHealthInterventions.has(intervention),
   );
 
-  const doctor = present(encounter.doctorPrimary);
-
   return {
     encounter_date: format(encounter.parsedEncounterDate, 'yyyy-MM-dd'),
     month: format(encounter.parsedEncounterDate, 'yyyy-MM'),
@@ -175,8 +174,9 @@ export function encounterRow(
     social_worker: socialWorker,
     location: present(encounter.location),
     clinic: present(encounter.clinic),
-    doctor,
-    current_provider: doctor === null ? null : !isInactive(doctor),
+    doctor: present(encounter.doctorPrimary),
+    doctor_secondary: present(encounter.md?.[1]),
+    doctor_tertiary: present(encounter.md?.[2]),
     age_bucket: isPatient ? ageBucket(encounter) : null,
     diagnosis_type: present(encounter.diagnosisType),
     stage: isPatient ? encounter.diagnosisStage || 'N/A' : null,
@@ -202,8 +202,23 @@ export function chartView(column: keyof typeof ENCOUNTER_COLUMNS): string {
   return `${ENCOUNTER_TABLE}_${column}`;
 }
 
-/** The encounters whose primary provider is current. */
-export const CURRENT_PROVIDER_VIEW = `${ENCOUNTER_TABLE}_current_doctor`;
+/** The columns of the providers listed first, second and third on an encounter. */
+export const PROVIDER_COLUMNS = ['doctor', 'doctor_secondary', 'doctor_tertiary'] as const;
+export type ProviderColumn = (typeof PROVIDER_COLUMNS)[number];
+
+/** The encounters whose provider in `column` is current. */
+export function currentProviderView(column: ProviderColumn): string {
+  return `${chartView(column)}_current`;
+}
+
+/** SQL that is true when the provider in `column` is current. */
+function currentProviderCondition(column: ProviderColumn): string {
+  const inactive = DOCTORS.filter((doctor) => doctor.inactive)
+    .map((doctor) => `'${doctor.value.replaceAll("'", "''")}'`)
+    .join(', ');
+
+  return `${column} IS NOT NULL AND ${column} NOT IN (${inactive})`;
+}
 
 /**
  * A view's encounters that have an MRN. Charts counting patients draw from it, so encounters
@@ -213,14 +228,20 @@ export function patientView(view: string): string {
   return `${view}_patients`;
 }
 
-/** SQL that creates one chart view per column, plus CURRENT_PROVIDER_VIEW, each with its patientView. */
+/**
+ * SQL that creates one chart view per column, plus a currentProviderView per provider column,
+ * each with its patientView.
+ */
 export function createChartViewsSql(): string {
   const views: [string, string][] = [
     ...Object.entries(ENCOUNTER_COLUMNS).map(([column, type]): [string, string] => [
       chartView(column as keyof typeof ENCOUNTER_COLUMNS),
       type.endsWith('[]') ? `len(${column}) > 0` : `${column} IS NOT NULL`,
     ]),
-    [CURRENT_PROVIDER_VIEW, 'current_provider'],
+    ...PROVIDER_COLUMNS.map((column): [string, string] => [
+      currentProviderView(column),
+      currentProviderCondition(column),
+    ]),
   ];
 
   return views

@@ -1,9 +1,10 @@
 import {
   chartView,
-  CURRENT_PROVIDER_VIEW,
+  currentProviderView,
   encounterRow,
   type EncounterRowOptions,
   patientView,
+  type ProviderColumn,
 } from './encounter-table';
 import { encounterDatabase } from './duckdb-node';
 import { MENTAL_HEALTH_INTERVENTION_NAMES } from '../patient-interventions';
@@ -117,10 +118,29 @@ it('counts every intervention, and none for encounter types without them', () =>
   expect(row(other()).intervention_count).toBe(0);
 });
 
-it('marks whether the primary provider is current', () => {
-  expect(row(patient({ md: ['Alassas, Mohamed'] })).current_provider).toBe(true);
-  expect(row(patient({ md: ['Agena, Joanna'] })).current_provider).toBe(false);
-  expect(row(other()).current_provider).toBeNull();
+it('takes the primary, secondary and tertiary providers in the order they were listed', () => {
+  const providers = (encounter: RawEncounter) => {
+    const result = row(encounter);
+    return [result.doctor, result.doctor_secondary, result.doctor_tertiary];
+  };
+
+  expect(providers(patient({ md: ['A', 'B', 'C', 'D'] }))).toEqual(['A', 'B', 'C']);
+  expect(providers(patient({ md: ['A'] }))).toEqual(['A', null, null]);
+  expect(providers(other())).toEqual([null, null, null]);
+});
+
+it("current provider views leave out inactive providers in that view's position", async () => {
+  // Agena is inactive, Alassas is current
+  const db = await encounterDatabase([
+    row(patient({ _id: '1', md: ['Agena, Joanna', 'Alassas, Mohamed'] })),
+    row(patient({ _id: '2', md: ['Alassas, Mohamed', 'Agena, Joanna'] })),
+  ]);
+  const providers = (column: ProviderColumn) =>
+    db.query(`SELECT ${column} AS doctor FROM ${currentProviderView(column)}`);
+
+  expect(providers('doctor')).toEqual([{ doctor: 'Alassas, Mohamed' }]);
+  expect(providers('doctor_secondary')).toEqual([{ doctor: 'Alassas, Mohamed' }]);
+  expect(providers('doctor_tertiary')).toEqual([]);
 });
 
 it('uses NULL for a missing MRN instead of a placeholder', () => {
@@ -213,8 +233,9 @@ it('patient views drop the encounters without an MRN, so they form no zero-patie
   expect(db.query(`SELECT count(*) AS n FROM ${patientView(chartView('month'))}`)).toEqual([
     { n: 1 },
   ]);
-  expect(db.query(`SELECT count(*) AS n FROM ${patientView(CURRENT_PROVIDER_VIEW)}`)).toEqual(
-    db.query(`SELECT count(*) AS n FROM ${CURRENT_PROVIDER_VIEW} WHERE mrn IS NOT NULL`),
+  const current = currentProviderView('doctor');
+  expect(db.query(`SELECT count(*) AS n FROM ${patientView(current)}`)).toEqual(
+    db.query(`SELECT count(*) AS n FROM ${current} WHERE mrn IS NOT NULL`),
   );
 });
 
