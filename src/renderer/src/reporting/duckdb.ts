@@ -7,11 +7,7 @@ import duckdbWasm from '@duckdb/duckdb-wasm/dist/duckdb-base.wasm?url';
 // eslint-disable-next-line import/extensions -- the worker file's name ends in .js
 import duckdbWorker from '@duckdb/duckdb-wasm/dist/duckdb-browser-base.worker.js?url';
 import { Coordinator, DuckDBWASMConnector } from '@uwdata/mosaic-core';
-import {
-  createChartViewsSql,
-  createEncounterTableSql,
-  type EncounterRow,
-} from './encounter-table';
+import { type EncounterRow, replaceEncounterTable } from './encounter-table';
 
 const ROWS_FILE = 'encounter-rows.json';
 
@@ -45,8 +41,8 @@ export function reportCoordinator(): Promise<Coordinator> {
 }
 
 /**
- * Replaces the encounters table with the given rows. Disconnects every chart and empties the
- * query cache, so charts built afterwards read the new table.
+ * Replaces the encounters table with the given rows. Disconnects every chart and empties
+ * Mosaic's caches, so charts built afterwards read the new table.
  */
 export function loadEncounterRows(rows: EncounterRow[]): Promise<void> {
   // Loads run one at a time: the report can ask for a reload while one is still in progress
@@ -54,10 +50,8 @@ export function loadEncounterRows(rows: EncounterRow[]): Promise<void> {
     const db = await database();
     const coordinator = await reportCoordinator();
 
-    coordinator.clear();
     await db.registerFileText(ROWS_FILE, JSON.stringify(rows));
-    await coordinator.exec(createEncounterTableSql(ROWS_FILE));
-    await coordinator.exec(createChartViewsSql());
+    await replaceEncounterTable(coordinator, ROWS_FILE);
     await db.dropFile(ROWS_FILE);
 
     // A chart built from the previous load can still query while the table is replaced, and

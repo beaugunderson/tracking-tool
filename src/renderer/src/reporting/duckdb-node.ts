@@ -3,10 +3,12 @@
  * same way the report loads them in the renderer.
  */
 import * as duckdb from '@duckdb/duckdb-wasm/blocking';
+import { type Connector, Coordinator } from '@uwdata/mosaic-core';
 import {
   createChartViewsSql,
   createEncounterTableSql,
   type EncounterRow,
+  replaceEncounterTable,
 } from './encounter-table';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -40,7 +42,7 @@ function plain(value: unknown): unknown {
   return value;
 }
 
-export async function encounterDatabase(rows: EncounterRow[]): Promise<TestDatabase> {
+async function createDatabase() {
   const db = await duckdb.createDuckDB(
     {
       base: {
@@ -52,7 +54,11 @@ export async function encounterDatabase(rows: EncounterRow[]): Promise<TestDatab
     duckdb.NODE_RUNTIME,
   );
   await db.instantiate();
+  return db;
+}
 
+export async function encounterDatabase(rows: EncounterRow[]): Promise<TestDatabase> {
+  const db = await createDatabase();
   const connection = db.connect();
   db.registerFileText('rows.json', JSON.stringify(rows));
   connection.query(createEncounterTableSql('rows.json'));
@@ -66,6 +72,41 @@ export async function encounterDatabase(rows: EncounterRow[]): Promise<TestDatab
       return table
         .toArray()
         .map((row) => Object.fromEntries(names.map((name) => [name, plain(row[name])])));
+    },
+  };
+}
+
+export interface TestCoordinator {
+  coordinator: Coordinator;
+  /** Replaces the encounters table with `rows` the way the report does. */
+  load(rows: EncounterRow[]): Promise<void>;
+}
+
+/** A Mosaic coordinator over a Node DuckDB, for exercising chart queries and selections. */
+export async function encounterCoordinator(): Promise<TestCoordinator> {
+  const db = await createDatabase();
+  const connection = db.connect();
+
+  const connector = {
+    // Arrow IPC bytes, as the renderer's DuckDB-WASM connector returns them
+    query: async ({ type, sql }: { type: string; sql: string }) => {
+      const bytes = connection.useUnsafe((bindings, conn) => bindings.runQuery(conn, sql));
+      return type === 'exec' ? undefined : bytes;
+    },
+  } as Connector;
+
+  const coordinator = new Coordinator(connector, { logger: null });
+
+  let loads = 0;
+
+  return {
+    coordinator,
+    async load(rows) {
+      loads += 1;
+      const file = `rows-${loads}.json`;
+      db.registerFileText(file, JSON.stringify(rows));
+      await replaceEncounterTable(coordinator, file);
+      db.dropFile(file);
     },
   };
 }

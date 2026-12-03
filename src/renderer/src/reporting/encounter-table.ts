@@ -11,6 +11,7 @@ import {
 import { format, getISODay } from 'date-fns';
 import { isBoolean, isString } from 'lodash';
 import { isInactive } from '../doctors';
+import type { Coordinator } from '@uwdata/mosaic-core';
 
 export const ENCOUNTER_TABLE = 'encounters';
 
@@ -223,6 +224,21 @@ export function createChartViewsSql(): string {
       `CREATE OR REPLACE VIEW ${patientView(view)} AS SELECT * FROM ${view} WHERE mrn IS NOT NULL`,
     ])
     .join(';\n');
+}
+
+/**
+ * Replaces the encounters table and its chart views with the rows in the JSON file registered
+ * at `path`, disconnecting every chart and emptying the coordinator's query cache.
+ *
+ * Mosaic answers a chart's filter from pre-aggregated tables it keeps in their own schema, named
+ * by the chart's query rather than the data. The SQL is the same after a reload, so those tables
+ * are dropped with the old rows; otherwise a filter on the new rows reads the old ones.
+ */
+export async function replaceEncounterTable(coordinator: Coordinator, path: string) {
+  coordinator.clear();
+  await coordinator.preaggregator.dropSchema();
+  await coordinator.exec(createEncounterTableSql(path));
+  await coordinator.exec(createChartViewsSql());
 }
 
 /**
