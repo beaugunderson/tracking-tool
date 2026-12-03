@@ -42,7 +42,30 @@ function plain(value: unknown): unknown {
   return value;
 }
 
-async function createDatabase() {
+let databasePromise: Promise<duckdb.DuckDBBindings> | undefined;
+let files = 0;
+
+/**
+ * One database per test file: instantiating DuckDB-WASM takes seconds, and every load replaces
+ * the encounters table and its views, so a test never reads an earlier test's rows.
+ */
+function createDatabase() {
+  databasePromise ??= instantiate();
+  return databasePromise;
+}
+
+/** Instantiates the test file's database up front; call from beforeAll, so no test pays for it. */
+export async function startDatabase(): Promise<void> {
+  await createDatabase();
+}
+
+/** A file name no earlier load in this test file used. */
+const nextFile = () => {
+  files += 1;
+  return `rows-${files}.json`;
+};
+
+async function instantiate() {
   const db = await duckdb.createDuckDB(
     {
       base: {
@@ -60,9 +83,11 @@ async function createDatabase() {
 export async function encounterDatabase(rows: EncounterRow[]): Promise<TestDatabase> {
   const db = await createDatabase();
   const connection = db.connect();
-  db.registerFileText('rows.json', JSON.stringify(rows));
-  connection.query(createEncounterTableSql('rows.json'));
+  const file = nextFile();
+  db.registerFileText(file, JSON.stringify(rows));
+  connection.query(createEncounterTableSql(file));
   connection.query(createChartViewsSql());
+  db.dropFile(file);
 
   return {
     query(sql: string) {
@@ -97,13 +122,10 @@ export async function encounterCoordinator(): Promise<TestCoordinator> {
 
   const coordinator = new Coordinator(connector, { logger: null });
 
-  let loads = 0;
-
   return {
     coordinator,
     async load(rows) {
-      loads += 1;
-      const file = `rows-${loads}.json`;
+      const file = nextFile();
       db.registerFileText(file, JSON.stringify(rows));
       await replaceEncounterTable(coordinator, file);
       db.dropFile(file);
