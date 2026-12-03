@@ -69,6 +69,38 @@ it("counts only the chosen social worker's encounters, under any of their userna
   ]);
 });
 
+it('lists everyone who saw the patient, most recent first, even when filtered to one of them', () => {
+  const encounters = [
+    encounter({ username: 'birdre1', encounterDate: '2026-01-01' }),
+    encounter({ username: 'lindce2', encounterDate: '2026-03-01' }),
+    encounter({ username: 'khaxtt1', encounterDate: '2026-02-01' }),
+    encounter({ username: 'carynstewart', encounterDate: '2025-12-01' }),
+  ];
+  const expected = ['Caryn Stewart', 'Trang Magahiz', 'Rebekah Wyse'];
+
+  expect(supervisoryPatients(encounters)[0].socialWorkers).toEqual(expected);
+  expect(supervisoryPatients(encounters, 'Rebekah Wyse')[0].socialWorkers).toEqual(expected);
+});
+
+it("gives the latest psychosocial completion date from any of the patient's encounters", () => {
+  const encounters = [
+    encounter({ psychosocialCompleted: true, psychosocialCompletedDate: '3/4/2025' }),
+    encounter({ psychosocialCompleted: true, psychosocialCompletedDate: '01/02/2026' }),
+    encounter({ username: 'birdre1', psychosocialCompleted: false }),
+    encounter({ ...SAM }),
+  ];
+
+  expect(
+    supervisoryPatients(encounters, 'Rebekah Wyse').map((patient) => [
+      patient.patientName,
+      patient.psychosocialCompletedDate,
+    ]),
+  ).toEqual([['Example, Pat', '2026-01-02']]);
+  expect(
+    supervisoryPatients(encounters).map((patient) => patient.psychosocialCompletedDate),
+  ).toEqual(expect.arrayContaining(['', '2026-01-02']));
+});
+
 it('counts only patient encounters', () => {
   expect(
     supervisoryPatients([

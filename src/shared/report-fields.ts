@@ -55,6 +55,8 @@ export const REPORT_FIELDS = new Set<string>([
   'location',
   'md',
   'patientName',
+  'psychosocialCompleted',
+  'psychosocialCompletedDate',
   'timeSpent',
   'transplant',
   'username',
