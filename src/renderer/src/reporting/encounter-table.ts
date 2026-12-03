@@ -22,6 +22,9 @@ export const MAX_INTERVENTIONS_BUCKET = 10;
 export const TIME_BIN_WIDTH = 10;
 export const TIME_BIN_MAX = 100;
 
+/** The social worker every encounter but the individual's is grouped under in an individual view. */
+export const EVERYONE_ELSE = 'Everyone else';
+
 export const HIDDEN_INTERVENTIONS = ['Documentation', 'Care Coordination'];
 export const INTERVENTION_TECHNIQUES = 'Intervention techniques';
 
@@ -134,11 +137,9 @@ export function encounterRow(
 
   let socialWorker = socialWorkerName(encounter.username ?? '');
 
-  if (
-    individualUsername !== undefined &&
-    encounter.username?.toLowerCase() !== individualUsername
-  ) {
-    socialWorker = 'Everyone else';
+  // by name, since one person can have two usernames
+  if (individualUsername !== undefined && socialWorker !== socialWorkerName(individualUsername)) {
+    socialWorker = EVERYONE_ELSE;
   }
 
   let interventions = encounter.interventions.map((intervention) =>

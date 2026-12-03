@@ -138,6 +138,12 @@ it('groups everyone but the individual as "Everyone else"', () => {
   expect(row(other(), { individualUsername: 'alice' }).social_worker).toBe('Everyone else');
 });
 
+it("keeps the individual's encounters under another username of theirs", () => {
+  // alice and bob are one person
+  const options = { socialWorkerName: () => 'Alice Bob', individualUsername: 'alice' };
+  expect(row(other(), options).social_worker).toBe('Alice Bob');
+});
+
 it('counts each patient once, leaving out encounters without an MRN', async () => {
   const db = await encounterDatabase([
     row(patient({ _id: '1', mrn: '1001' })),

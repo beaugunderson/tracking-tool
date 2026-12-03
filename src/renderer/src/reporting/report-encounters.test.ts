@@ -39,6 +39,16 @@ it("keeps only one user's encounters, ignoring case", () => {
   ).toEqual(['Alice']);
 });
 
+it("keeps one user's encounters under any of their usernames", () => {
+  const encounters = [encounter({ username: 'carynstewart' }), encounter({ username: 'lindce2' })];
+
+  expect(
+    reportEncounters(encounters, { ...NO_FILTERS, onlyUsername: 'lindce2' }).map(
+      (e) => e.username,
+    ),
+  ).toEqual(['carynstewart', 'lindce2']);
+});
+
 it("keeps only the listed social workers' encounters, under any of their usernames", () => {
   const encounters = [
     encounter({ username: 'khaxtt1' }),
