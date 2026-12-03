@@ -337,6 +337,67 @@ export async function transform({
 
   const tFixes = performance.now();
 
+  const files = await loadEncounterFiles({ rootPath, onProgress, cacheStore });
+
+  const tLoad = performance.now();
+
+  // Apply fixes to copies, so the cache keeps each file's own data
+  const allEncounters: RawEncounter[] = [];
+  for (const encounters of files) {
+    for (const encounter of encounters) {
+      const fix =
+        fixMrns && fixesByUniqueId && encounter.encounterType === 'patient'
+          ? fixesByUniqueId.get(`${encounter.username}-${encounter._id}`)
+          : undefined;
+
+      if (!fix) {
+        allEncounters.push(encounter);
+      } else {
+        const fixed = { ...encounter };
+        if (fix.dateOfBirth !== undefined) fixed.dateOfBirth = fix.dateOfBirth;
+        if (fix.mrn !== undefined) fixed.mrn = fix.mrn;
+        if (fix.providenceMrn !== undefined) fixed.providenceMrn = fix.providenceMrn;
+        allEncounters.push(fixed);
+      }
+    }
+  }
+
+  const tParse = performance.now();
+  onProgress?.({ phase: 'Transforming encounters', current: files.length, total: files.length });
+
+  log.debug(
+    `transform: fixes=${Math.round(tFixes - t0)}ms (${fixesByUniqueId?.size ?? 0} indexed), load=${Math.round(tLoad - tFixes)}ms, apply fixes=${Math.round(tParse - tLoad)}ms (${allEncounters.length} encounters)`,
+  );
+
+  const transformed = transformEncounters(
+    allEncounters,
+    mapMrns,
+    (msg) => log.debug(msg),
+    encounterTypes,
+    rawFields,
+  );
+  const tTransform = performance.now();
+
+  log.debug(
+    `transform: transformEncounters=${Math.round(tTransform - tParse)}ms, total=${Math.round(tTransform - t0)}ms`,
+  );
+  return transformed;
+}
+
+/**
+ * Every encounters file's parsed, migrated encounters, in file order. Reads only the files that
+ * changed since the last load; the rest come from the cache.
+ */
+export async function loadEncounterFiles({
+  rootPath,
+  onProgress,
+  cacheStore,
+}: {
+  rootPath: string;
+  onProgress?: ProgressCallback;
+  cacheStore?: EncounterCacheStore;
+}): Promise<RawEncounter[][]> {
+  const tStart = performance.now();
   const encounterFiles = await getEncounterFiles(rootPath);
   const total = encounterFiles.length;
 
@@ -445,45 +506,11 @@ export async function transform({
     ?.prune(encounterFiles)
     .catch((err) => log.error(`encounter cache: prune failed (${(err as Error).name})`));
 
-  // Apply fixes to copies, so the cache keeps each file's own data
-  const allEncounters: RawEncounter[] = [];
-  for (const file of encounterFiles) {
-    for (const encounter of encounterFileCache.get(file)!.encounters) {
-      const fix =
-        fixMrns && fixesByUniqueId && encounter.encounterType === 'patient'
-          ? fixesByUniqueId.get(`${encounter.username}-${encounter._id}`)
-          : undefined;
-
-      if (!fix) {
-        allEncounters.push(encounter);
-      } else {
-        const fixed = { ...encounter };
-        if (fix.dateOfBirth !== undefined) fixed.dateOfBirth = fix.dateOfBirth;
-        if (fix.mrn !== undefined) fixed.mrn = fix.mrn;
-        if (fix.providenceMrn !== undefined) fixed.providenceMrn = fix.providenceMrn;
-        allEncounters.push(fixed);
-      }
-    }
-  }
-
+  const files = encounterFiles.map((file) => encounterFileCache.get(file)!.encounters);
   const tParse = performance.now();
-  onProgress?.({ phase: 'Transforming encounters', current: total, total });
 
   log.debug(
-    `transform: fixes=${Math.round(tFixes - t0)}ms (${fixesByUniqueId?.size ?? 0} indexed), glob=${Math.round(tGlob - tFixes)}ms (${total} files), stat=${Math.round(tStat - tGlob)}ms (${changed} changed), copy=${Math.round(tCopy - tStat)}ms, read=${Math.round(tRead - tCopy)}ms, parse+migrate=${Math.round(tParse - tRead)}ms (${allEncounters.length} encounters)`,
+    `loadEncounterFiles: glob=${Math.round(tGlob - tStart)}ms (${total} files), stat=${Math.round(tStat - tGlob)}ms (${changed} changed), copy=${Math.round(tCopy - tStat)}ms, read=${Math.round(tRead - tCopy)}ms, parse+migrate=${Math.round(tParse - tRead)}ms`,
   );
-
-  const transformed = transformEncounters(
-    allEncounters,
-    mapMrns,
-    (msg) => log.debug(msg),
-    encounterTypes,
-    rawFields,
-  );
-  const tTransform = performance.now();
-
-  log.debug(
-    `transform: transformEncounters=${Math.round(tTransform - tParse)}ms, total=${Math.round(tTransform - t0)}ms`,
-  );
-  return transformed;
+  return files;
 }

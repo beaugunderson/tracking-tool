@@ -7,6 +7,7 @@ import path from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, shell } from 'electron';
 
 import * as reportingService from './reporting-service';
+import { describeOtherLocations } from '../shared/location-diagnostics';
 import { type EncounterSearch, searchCriteria } from './encounter-search';
 import { encryptedEncounterCacheStore } from './encounter-cache-store';
 import { REPORT_FIELDS } from '../shared/report-fields';
@@ -15,6 +16,10 @@ log.info(`Tracking Tool v${app.getVersion()} starting`);
 
 const store = new ElectronStore();
 log.info(`Config: ${store.path}`);
+
+/** Report loads' encrypted cache of parsed encounter files, kept across restarts. */
+const reportCacheStore = () =>
+  encryptedEncounterCacheStore(path.join(app.getPath('userData'), 'report-cache'), safeStorage);
 
 let encountersDb: DataStore | null = null;
 let fixesDb: DataStore | null = null;
@@ -205,10 +210,7 @@ ipcMain.handle(
     const result = await reportingService.transform({
       ...options,
       rootPath,
-      cacheStore: encryptedEncounterCacheStore(
-        path.join(app.getPath('userData'), 'report-cache'),
-        safeStorage,
-      ),
+      cacheStore: reportCacheStore(),
       // only the fields reports read cross to the renderer
       rawFields: REPORT_FIELDS,
       onProgress: (progress) => event.sender.send('reporting:progress', progress),
@@ -222,6 +224,35 @@ ipcMain.handle(
     return { version, json };
   },
 );
+
+// Saves a summary of where Other encounters' locations come from, holding no patient
+// information, for a site to email; returns the file's path, or null when canceled
+ipcMain.handle('diagnostics:saveOtherLocations', async (event, knownLocations: string[]) => {
+  const rootPath = store.get('root-path') as string;
+  const files = await reportingService.loadEncounterFiles({
+    rootPath,
+    cacheStore: reportCacheStore(),
+  });
+  const text = describeOtherLocations({
+    encounters: files.flat(),
+    knownLocations,
+    appVersion: app.getVersion(),
+    generatedAt: new Date(),
+  });
+
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const { canceled, filePath } = await dialog.showSaveDialog(win!, {
+    defaultPath: path.join(app.getPath('desktop'), 'tracking-tool-location-diagnostics.txt'),
+    filters: [{ name: 'Text', extensions: ['txt'] }],
+  });
+  if (canceled || !filePath) {
+    return null;
+  }
+
+  await fs.promises.writeFile(filePath, text, 'utf-8');
+  log.info(`diagnostics: saved Other location diagnostics to ${filePath}`);
+  return filePath;
+});
 
 // --- Find in page ---
 
