@@ -1,5 +1,5 @@
-import { count, Query, sql, sum } from '@uwdata/vgplot';
-import { ENCOUNTER_TABLE } from './encounter-table';
+import { count, literal, Query, sql, sum } from '@uwdata/vgplot';
+import { ENCOUNTER_TABLE, LEP_PATIENT, TRANSPLANT_PATIENT } from './encounter-table';
 import { format } from 'd3';
 import { makeClient, type MosaicClient } from '@uwdata/mosaic-core';
 import { reportCoordinator } from './duckdb';
@@ -20,6 +20,9 @@ export interface Totals {
   minutes: number;
   /** Days with at least one encounter. */
   encounterDays: number;
+  transplantPatients: number;
+  /** Limited English proficiency patients. */
+  lepPatients: number;
 }
 
 /** The query behind the report's totals, filtered by every chart's selection. */
@@ -34,6 +37,8 @@ export function totalsQuery(filter: unknown) {
       interventions: sql`coalesce(${sum('intervention_count')}, 0)`,
       minutes: sql`coalesce(${sum('minutes')}, 0)`,
       encounterDays: count('encounter_date').distinct(),
+      transplantPatients: sql`count(DISTINCT mrn) FILTER (WHERE transplant = ${literal(TRANSPLANT_PATIENT)})`,
+      lepPatients: sql`count(DISTINCT mrn) FILTER (WHERE english_proficiency = ${literal(LEP_PATIENT)})`,
     })
     .where(filter as never);
 }
@@ -69,6 +74,8 @@ export function useTotals(filters: ReportFilters): Totals | undefined {
             interventions: Number(row.interventions),
             minutes: Number(row.minutes),
             encounterDays: Number(row.encounterDays),
+            transplantPatients: Number(row.transplantPatients),
+            lepPatients: Number(row.lepPatients),
           });
         },
       });
@@ -83,10 +90,19 @@ export function useTotals(filters: ReportFilters): Totals | undefined {
   return totals;
 }
 
+/** A total that filters the report to the encounters it counts when clicked. */
+export interface FilterStat {
+  label: string;
+  total: keyof Totals;
+  active: boolean;
+  onToggle: () => void;
+}
+
 interface ReportStatsProps {
   totals?: Totals;
   /** Show the per-patient and intervention totals; Other encounters have neither. */
   patients: boolean;
+  filterStats?: FilterStat[];
 }
 
 function statsFor(totals: Totals, patients: boolean): [string, number][] {
@@ -111,7 +127,7 @@ function statsFor(totals: Totals, patients: boolean): [string, number][] {
   ];
 }
 
-export function ReportStats({ totals, patients }: ReportStatsProps) {
+export function ReportStats({ totals, patients, filterStats = [] }: ReportStatsProps) {
   const stats = totals ? statsFor(totals, patients) : [];
 
   return (
@@ -122,6 +138,21 @@ export function ReportStats({ totals, patients }: ReportStatsProps) {
           <Statistic.Label>{label}</Statistic.Label>
         </Statistic>
       ))}
+      {totals &&
+        filterStats.map(({ label, total, active, onToggle }) => (
+          <Statistic
+            aria-pressed={active}
+            as="button"
+            className={active ? 'filter-stat active' : 'filter-stat'}
+            key={label}
+            onClick={onToggle}
+            title={active ? `Show all patients again` : `Show only ${label.toLowerCase()}`}
+            type="button"
+          >
+            <Statistic.Value>{formatNumber(totals[total])}</Statistic.Value>
+            <Statistic.Label>{label}</Statistic.Label>
+          </Statistic>
+        ))}
     </Statistic.Group>
   );
 }

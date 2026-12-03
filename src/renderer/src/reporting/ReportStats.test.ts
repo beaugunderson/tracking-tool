@@ -42,6 +42,8 @@ it('totals encounters, interventions, time and patients', async () => {
       interventions: 4,
       minutes: 225,
       encounterDays: 1,
+      transplantPatients: 0,
+      lepPatients: 0,
     },
   ]);
 });
@@ -54,4 +56,16 @@ it('counts the days that had at least one encounter', async () => {
   ]);
 
   expect(db.query(totalsQuery([]).toString())[0].encounterDays).toBe(2);
+});
+
+it('counts transplant and LEP patients once each', async () => {
+  const db = await encounterDatabase([
+    encounter('1', { mrn: '1001', transplant: true, limitedEnglishProficiency: true }),
+    encounter('2', { mrn: '1001', transplant: true, limitedEnglishProficiency: true }),
+    encounter('3', { mrn: '1002', transplant: true, limitedEnglishProficiency: false }),
+    encounter('4', { mrn: '1003', transplant: false, limitedEnglishProficiency: true }),
+  ]);
+
+  const [totals] = db.query(totalsQuery([]).toString());
+  expect([totals.transplantPatients, totals.lepPatients]).toEqual([2, 2]);
 });
