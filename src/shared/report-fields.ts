@@ -53,6 +53,7 @@ export const REPORT_FIELDS = new Set<string>([
   'encounterType',
   'limitedEnglishProficiency',
   'location',
+  'md',
   'patientName',
   'timeSpent',
   'transplant',

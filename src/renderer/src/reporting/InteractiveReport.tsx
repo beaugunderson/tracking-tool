@@ -1,6 +1,6 @@
 import './InteractiveReport.css';
 import React from 'react';
-import { Button, Checkbox, Input } from 'semantic-ui-react';
+import { Button, Checkbox, Dropdown, Input } from 'semantic-ui-react';
 import { type CategoryOrders, categoryOrders } from './category-order';
 import { clausePoint } from '@uwdata/mosaic-core';
 import {
@@ -13,15 +13,18 @@ import {
   rowChart,
   rowChartHeight,
 } from './mosaic-charts';
-import { CURRENT_PROVIDER_VIEW, LEP_PATIENT, TRANSPLANT_PATIENT } from './encounter-table';
-import { format as d3Format } from 'd3';
 import {
-  type EncounterRow,
+  currentProviderView,
   encounterRow,
+  type EncounterRow,
+  LEP_PATIENT,
   MAX_INTERVENTIONS_BUCKET,
+  type ProviderColumn,
   TIME_BIN_MAX,
   TIME_BIN_WIDTH,
+  TRANSPLANT_PATIENT,
 } from './encounter-table';
+import { format as d3Format } from 'd3';
 import { type FilterStat, formatTotal, ReportStats, useTotals } from './ReportStats';
 import { format, parse, subYears } from 'date-fns';
 import { loadEncounterRows } from './duckdb';
@@ -152,7 +155,15 @@ interface ReportState {
   transplantOnly: boolean;
   englishProficiencyOnly: boolean;
   currentProvidersOnly: boolean;
+  /** Which of an encounter's providers the provider chart counts: first, second or third listed. */
+  providerColumn: ProviderColumn;
 }
+
+const PROVIDER_OPTIONS: { key: ProviderColumn; value: ProviderColumn; text: string }[] = [
+  { key: 'doctor', value: 'doctor', text: 'Primary' },
+  { key: 'doctor_secondary', value: 'doctor_secondary', text: 'Secondary' },
+  { key: 'doctor_tertiary', value: 'doctor_tertiary', text: 'Tertiary' },
+];
 
 /** Identify the checkbox filters' clauses, so each checkbox replaces its own. */
 const TRANSPLANT_FILTER = {};
@@ -234,6 +245,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
   state: ReportState = {
     categoryOrders: {},
     currentProvidersOnly: false,
+    providerColumn: 'doctor',
     dateFrom: '',
     dateTo: '',
     englishProficiencyOnly: false,
@@ -297,6 +309,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     const defaults = {
       ...defaultDates(state.encounters ?? []),
       currentProvidersOnly: false,
+      providerColumn: 'doctor' as ProviderColumn,
       englishProficiencyOnly: false,
       filterDocumentationTasks: false,
       hideDocumentationAndCareCoordination: false,
@@ -333,6 +346,12 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
   handleCurrentProvidersOnlyChange = () => {
     this.filters.chart('doctor').reset();
     this.setState((state) => ({ currentProvidersOnly: !state.currentProvidersOnly }));
+  };
+
+  // a provider clicked in one position isn't a filter on another
+  handleProviderColumnChange = (_e: React.SyntheticEvent, data: { value?: unknown }) => {
+    this.filters.chart('doctor').reset();
+    this.setState({ providerColumn: data.value as ProviderColumn });
   };
 
   /** Shows every encounter's date instead of the default recent range. */
@@ -788,7 +807,12 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
   /** The Interactive Report's charts below the time charts. */
   renderAllEncounterCharts() {
-    const { currentProvidersOnly, hideDocumentationAndCareCoordination, timeMeasure } = this.state;
+    const {
+      currentProvidersOnly,
+      hideDocumentationAndCareCoordination,
+      providerColumn,
+      timeMeasure,
+    } = this.state;
     const name = measureName(timeMeasure);
 
     return (
@@ -852,18 +876,25 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
         {this.renderChart(
           'doctor-chart',
           <>
-            Primary Provider (unique MRNs) &nbsp;&nbsp;&nbsp;
+            <Dropdown
+              className="provider-position"
+              inline
+              onChange={this.handleProviderColumnChange}
+              options={PROVIDER_OPTIONS}
+              value={providerColumn}
+            />{' '}
+            Provider (unique MRNs) &nbsp;&nbsp;&nbsp;
             <Checkbox
               checked={currentProvidersOnly}
               label="Current providers only"
               onChange={this.handleCurrentProvidersOnlyChange}
             />
           </>,
-          this.row('doctor', 'doctor', 2, {
+          this.row('doctor', providerColumn, 2, {
             measure: 'patients',
-            view: currentProvidersOnly ? CURRENT_PROVIDER_VIEW : undefined,
+            view: currentProvidersOnly ? currentProviderView(providerColumn) : undefined,
           }),
-          [currentProvidersOnly],
+          [currentProvidersOnly, providerColumn],
         )}
         {this.renderMeasuredChart(
           'intervention-techniques-chart',
