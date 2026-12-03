@@ -13,6 +13,7 @@ import {
   transformEncounters,
 } from '../../../shared/transform';
 import { PatientEncounter } from '../forms/PatientEncounterForm';
+import { projectEncounter, REPORT_FIELDS } from '../../../shared/report-fields';
 
 function makeEncounter(overrides: Partial<PatientEncounter> = {}): PatientEncounter {
   return {
@@ -675,6 +676,22 @@ describe('transformEncounters', () => {
     ];
     const result = transformEncounters(encounters, false, undefined, ['other', 'staff']);
     expect(result.map((e) => e._id)).toEqual(['2', '3']);
+  });
+
+  it('keeps only the given raw fields, as projecting the whole encounter afterward would', () => {
+    const encounters = [
+      makeEncounter({ _id: '1', food: true, phq: true, phqScore: '12', md: ['A', 'B'] }),
+      { ...makeEncounter({ _id: '2' }), encounterType: 'other', activity: 'project' },
+    ] as PatientEncounter[];
+
+    const projected = transformEncounters(encounters, true, undefined, undefined, REPORT_FIELDS);
+
+    expect(projected).toEqual(
+      transformEncounters(encounters, true).map((encounter) =>
+        projectEncounter(encounter as unknown as Record<string, unknown>),
+      ),
+    );
+    expect(projected[0]).not.toHaveProperty('food');
   });
 
   it("lists interventions in the form's order, whatever order the encounter holds them in", () => {

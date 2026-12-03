@@ -9,7 +9,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, shell } fr
 import * as reportingService from './reporting-service';
 import { type EncounterSearch, searchCriteria } from './encounter-search';
 import { encryptedEncounterCacheStore } from './encounter-cache-store';
-import { projectEncounter } from '../shared/report-fields';
+import { REPORT_FIELDS } from '../shared/report-fields';
 
 log.info(`Tracking Tool v${app.getVersion()} starting`);
 
@@ -209,16 +209,15 @@ ipcMain.handle(
         path.join(app.getPath('userData'), 'report-cache'),
         safeStorage,
       ),
+      // only the fields reports read cross to the renderer
+      rawFields: REPORT_FIELDS,
       onProgress: (progress) => event.sender.send('reporting:progress', progress),
     });
-    // Project to report fields only, then return as JSON string (much faster than structured clone)
+    // A JSON string crosses IPC much faster than a structured clone of the array
     const t0 = performance.now();
-    const projected = result.map((e) => projectEncounter(e as unknown as Record<string, unknown>));
-    const t1 = performance.now();
-    const json = JSON.stringify(projected);
-    const t2 = performance.now();
+    const json = JSON.stringify(result);
     log.debug(
-      `reporting:transform: project=${Math.round(t1 - t0)}ms, JSON.stringify=${Math.round(t2 - t1)}ms (${(json.length / 1024 / 1024).toFixed(1)}MB, ${result.length} encounters)`,
+      `reporting:transform: JSON.stringify=${Math.round(performance.now() - t0)}ms (${(json.length / 1024 / 1024).toFixed(1)}MB, ${result.length} encounters)`,
     );
     return { version, json };
   },

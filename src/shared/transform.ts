@@ -205,6 +205,8 @@ export function transformEncounter(
   providenceMapping: MrnMapping = undefined,
   swedishMapping: MrnMapping = undefined,
   dateMemo: DateMemo = createDateMemo(),
+  /** The encounter's own fields to keep (the computed ones are always set); all when omitted. */
+  rawFields?: ReadonlySet<string>,
 ): TransformedEncounter {
   let ageBucket: AgeBucket | undefined;
   let parsedDateOfBirth: Date | undefined;
@@ -291,9 +293,17 @@ export function transformEncounter(
     interventions = positions.sort((a, b) => a - b).map((i) => INTERVENTION_FIELDS[i].name);
   }
 
-  // Shallow-clone to avoid corrupting NeDB's in-memory cache (the original
-  // mrn/providenceMrn fields get overwritten with EXCLUDE_STRING_VALUE below).
-  const result = { ...encounter } as unknown as TransformedEncounter;
+  // A copy, so the caller's encounter (NeDB's, or a cached one) keeps its own mrn and
+  // providenceMrn; with rawFields, only those of the encounter's own fields
+  let result: TransformedEncounter;
+  if (rawFields) {
+    result = {} as TransformedEncounter;
+    for (const key of Object.keys(encounter)) {
+      if (rawFields.has(key)) result[key] = encounter[key];
+    }
+  } else {
+    result = { ...encounter } as unknown as TransformedEncounter;
+  }
   result.ageBucket = ageBucket;
   result.formattedDateOfBirth = formattedDateOfBirth;
   result.parsedDateOfBirth = parsedDateOfBirth;
@@ -377,14 +387,16 @@ export function inferMrns(encounters: RawEncounter[]): [MrnMapping, MrnMapping] 
 }
 
 /**
- * Transforms the encounters of `encounterTypes` (every type when omitted). MRN inference reads
- * all the patient encounters it is given either way.
+ * Transforms the encounters of `encounterTypes` (every type when omitted), keeping `rawFields`
+ * of each encounter's own fields (all when omitted). MRN inference reads all the patient
+ * encounters it is given either way.
  */
 export function transformEncounters(
   encounters: RawEncounter[],
   mapMrns = true,
   log?: (message: string) => void,
   encounterTypes?: readonly string[],
+  rawFields?: ReadonlySet<string>,
 ): TransformedEncounter[] {
   const t0 = performance.now();
 
@@ -410,7 +422,7 @@ export function transformEncounters(
 
   const dateMemo = createDateMemo();
   const result = filtered.map((encounter) =>
-    transformEncounter(encounter, providenceMapping, swedishMapping, dateMemo),
+    transformEncounter(encounter, providenceMapping, swedishMapping, dateMemo, rawFields),
   );
 
   const t3 = performance.now();
