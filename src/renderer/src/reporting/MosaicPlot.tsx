@@ -12,7 +12,30 @@ interface Interactor {
   clause(value: unknown): unknown;
 }
 
-type PlotElement = Element & { value?: { marks: MosaicClient[]; interactors?: Interactor[] } };
+type PlotElement = Element & {
+  value?: { marks: MosaicClient[]; interactors?: Interactor[] };
+  [INITIAL_FILTERS]?: (() => void)[];
+};
+
+const INITIAL_FILTERS = Symbol('initial filters');
+
+/**
+ * Starts a chart with the brush or toggle that publishes to `selection` set to `value`. The
+ * chart draws the value at once; the filter it makes is published once the chart has drawn,
+ * since publishing while its marks are still initializing freezes every chart. A rebuilt chart
+ * that inherits a filter from the chart it replaces keeps that one instead.
+ */
+export function startFiltered(element: Element, selection: unknown, value: unknown) {
+  const plot = element as PlotElement;
+  const interactor = plot.value?.interactors?.find((each) => each.selection === selection);
+
+  if (!interactor) {
+    throw new Error('the chart has no brush or toggle for this selection');
+  }
+
+  interactor.value = value;
+  (plot[INITIAL_FILTERS] ??= []).push(() => interactor.selection.update(interactor.clause(value)));
+}
 
 /**
  * Gives each of the old chart's brushes and toggles' values to its counterpart in the rebuilt
@@ -81,15 +104,15 @@ export function MosaicPlot({ build, version }: MosaicPlotProps) {
       const previous = [...host.children];
       const element = buildRef.current(createAPIContext({ coordinator }));
 
-      if (previous.length === 0) {
-        host.append(element);
-        return;
-      }
-
       // before the new chart first draws, which is when its brush reads its value
       const handoffs = previous.flatMap((old) => carryFilters(old, element));
+      // a chart's own filter doesn't filter it, so publishing one doesn't redraw it
+      const initialFilters =
+        handoffs.length > 0 ? [] : ((element as PlotElement)[INITIAL_FILTERS] ?? []);
 
-      element.classList.add('mosaic-plot-pending');
+      if (previous.length > 0) {
+        element.classList.add('mosaic-plot-pending');
+      }
       host.append(element);
 
       const swap = () => {
@@ -100,6 +123,8 @@ export function MosaicPlot({ build, version }: MosaicPlotProps) {
       // Until the hand-off, the old chart's filters also filter the new chart. Handing them
       // over makes it redraw unfiltered by its own filters, and it's shown after that redraw.
       const drawn = () => {
+        initialFilters.forEach((publish) => publish());
+
         if (handoffs.length === 0) {
           swap();
           return;

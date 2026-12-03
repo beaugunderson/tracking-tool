@@ -5,7 +5,7 @@ import { chartView, ENCOUNTER_COLUMNS, patientView } from './encounter-table';
 import { clauseList, type MosaicClient, Selection } from '@uwdata/mosaic-core';
 import { format, ticks as niceTicks } from 'd3';
 import { monthTicks, showValueLabels } from './month-axis';
-import type { VgApi } from './MosaicPlot';
+import { startFiltered, type VgApi } from './MosaicPlot';
 
 export const BAR_COLOR = '#6baed6';
 export const UNSELECTED_COLOR = '#ccc';
@@ -180,6 +180,8 @@ export interface RowChartOptions {
   clickable?: boolean;
   /** Table or view to draw from; the column's chart view when omitted. */
   view?: string;
+  /** A category whose bar starts out clicked, filtering the other charts to it. */
+  selected?: string;
 }
 
 /**
@@ -248,6 +250,10 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
     fitHeightToRows(element);
   }
   collapseWhenEmpty(element);
+
+  if (clickable && options.selected !== undefined) {
+    startFiltered(element, selection, [[options.selected]]);
+  }
 
   return element;
 }

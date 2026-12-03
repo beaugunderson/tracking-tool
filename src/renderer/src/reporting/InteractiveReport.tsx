@@ -764,7 +764,10 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
         Encounters per Social Worker &nbsp;&nbsp;&nbsp;
         <Checkbox label="Hide" onChange={this.handleHideSocialWorkersChange} />
       </>,
-      this.row('social_worker', 'social_worker', columns),
+      this.row('social_worker', 'social_worker', columns, {
+        // the individual view opens on the user's own encounters
+        selected: this.state.forceIndividualView ? usernameToName(this.props.username) : undefined,
+      }),
     );
   }
 

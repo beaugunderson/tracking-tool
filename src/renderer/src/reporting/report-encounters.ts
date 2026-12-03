@@ -8,7 +8,7 @@ export interface ReportEncounterOptions {
   dateTo: string;
   /** Drops documentation-only encounters, and Documentation from the rest. */
   filterDocumentationTasks: boolean;
-  /** Keeps only this user's encounters. */
+  /** Keeps only this user's encounters, under any of their usernames. */
   onlyUsername?: string;
   /** Keeps only these social workers' encounters, by name since one person can have two usernames. */
   onlySocialWorkers?: string[];
@@ -39,8 +39,8 @@ export function reportEncounters(
   }
 
   if (onlyUsername !== undefined) {
-    const username = onlyUsername.toLowerCase();
-    result = result.filter((encounter) => encounter.username?.toLowerCase() === username);
+    const name = usernameToName(onlyUsername);
+    result = result.filter((encounter) => usernameToName(encounter.username ?? '') === name);
   }
 
   if (onlySocialWorkers !== undefined) {
