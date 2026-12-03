@@ -22,6 +22,36 @@ it('offers Wellness Check on both forms and Other Assessment on the patient form
   expect(community).not.toContain('Other Assessment');
 });
 
+it('puts Safety Planning under Crisis, right after Suicide/Homicide', () => {
+  const crisis = interventionGroups
+    .flat()
+    .find((group) => group.label === 'Crisis')!
+    .interventions.map((intervention) => intervention.name);
+
+  expect(
+    crisis.slice(crisis.indexOf('Suicide/Homicide'), crisis.indexOf('Suicide/Homicide') + 2),
+  ).toEqual(['Suicide/Homicide', 'Safety Planning']);
+});
+
+it("gives Behavioral Agreement the retired Behavioral, Safety Plan's place and description", () => {
+  const careCoordination = interventionGroups
+    .flat()
+    .find((group) => group.label === 'Care Coordination')!.interventions;
+  const retired = careCoordination.find((i) => i.name === 'Behavioral, Safety Plan')!;
+  const agreement = careCoordination.find((i) => i.name === 'Behavioral Agreement')!;
+
+  expect(retired.retired).toBe(true);
+  expect(careCoordination.indexOf(agreement)).toBe(careCoordination.indexOf(retired) + 1);
+  expect(agreement.description).toEqual(retired.description);
+});
+
+it('leaves retired interventions out of the search', () => {
+  const values = interventionOptions.map((option) => option.value);
+
+  expect(values).not.toContain('behavioralSafetyPlan');
+  expect(values).toEqual(expect.arrayContaining(['behavioralAgreement', 'safetyPlanning']));
+});
+
 it('searches an intervention without a description by its name alone', () => {
   const texts = interventionOptions.map((option) => option.text);
 

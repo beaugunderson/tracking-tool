@@ -18,7 +18,11 @@ type UnprocessedIntervention = {
   name: string;
   scored?: true;
   editableBy?: string[];
+  retired?: true;
 };
+
+const BEHAVIORAL_AGREEMENT_DESCRIPTION =
+  'Patient behavior challenges, including consult with staff, patient, family member, drafting behavioral agreement';
 
 type InterventionGroup = {
   label: string;
@@ -70,6 +74,9 @@ const CRISIS = {
       name: 'Suicide/Homicide',
       description: 'Assessment for suicidal, homicidal ideation',
       community: true,
+    },
+    {
+      name: 'Safety Planning',
     },
     {
       name: 'Substance Use',
@@ -337,8 +344,12 @@ const CARE_COORDINATION = {
     },
     {
       name: 'Behavioral, Safety Plan',
-      description:
-        'Patient behavior challenges, including consult with staff, patient, family member, drafting behavioral agreement',
+      description: BEHAVIORAL_AGREEMENT_DESCRIPTION,
+      retired: true,
+    },
+    {
+      name: 'Behavioral Agreement',
+      description: BEHAVIORAL_AGREEMENT_DESCRIPTION,
     },
     {
       name: 'SCI Supportive Care',
@@ -549,6 +560,11 @@ interventionGroups.forEach((column) => {
       };
 
       _interventions.push(intervention);
+
+      if (intervention.retired) {
+        return;
+      }
+
       interventionOptions.push(option);
 
       if (intervention.community) {
@@ -570,6 +586,7 @@ export type InitialInterventionValues = {
   assessmentReferral: boolean;
   assessmentUnderstandingTreatmentOptionsDiagnosis: boolean;
   assistingTalkingToHealthcareTeam: boolean;
+  behavioralAgreement: boolean;
   behavioralSafetyPlan: boolean;
   careCoordination: boolean;
   caregiverSupportiveCounselingEducation: boolean;
@@ -613,6 +630,7 @@ export type InitialInterventionValues = {
   psychiatryPsychotherapy: boolean;
   psychotherapy: boolean;
   respiteCare: boolean;
+  safetyPlanning: boolean;
   sciGrantFunds: boolean;
   sciRxAssistance: boolean;
   sciSupportiveCare: boolean;

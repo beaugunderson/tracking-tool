@@ -20,6 +20,7 @@ export const INTERVENTION_FIELDS: InterventionField[] = [
   // Crisis
   { fieldName: 'severeMentalIllness', name: 'Severe Mental Illness' },
   { fieldName: 'suicidehomicide', name: 'Suicide/Homicide' },
+  { fieldName: 'safetyPlanning', name: 'Safety Planning' },
   { fieldName: 'substanceUse', name: 'Substance Use' },
   { fieldName: 'homelessness', name: 'Homelessness' },
   { fieldName: 'adultProtection', name: 'Adult Protection' },
@@ -75,6 +76,7 @@ export const INTERVENTION_FIELDS: InterventionField[] = [
   { fieldName: 'neuroCognitiveTesting', name: 'Neuro-Cognitive Testing' },
   { fieldName: 'psychiatryPsychotherapy', name: 'Psychiatry, Psychotherapy' },
   { fieldName: 'behavioralSafetyPlan', name: 'Behavioral, Safety Plan' },
+  { fieldName: 'behavioralAgreement', name: 'Behavioral Agreement' },
   { fieldName: 'sciSupportiveCare', name: 'SCI Supportive Care' },
 
   // Financial, Legal
