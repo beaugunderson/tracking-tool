@@ -10,8 +10,6 @@ export interface ReportEncounterOptions {
   filterDocumentationTasks: boolean;
   /** Keeps only this user's encounters, under any of their usernames. */
   onlyUsername?: string;
-  /** Keeps only these social workers' encounters, by name since one person can have two usernames. */
-  onlySocialWorkers?: string[];
   /** Keeps only encounters of these types. */
   encounterTypes?: string[];
 }
@@ -24,7 +22,6 @@ export function reportEncounters(
     dateTo,
     filterDocumentationTasks,
     onlyUsername,
-    onlySocialWorkers,
     encounterTypes,
   }: ReportEncounterOptions,
 ): TransformedEncounter[] {
@@ -41,12 +38,6 @@ export function reportEncounters(
   if (onlyUsername !== undefined) {
     const name = usernameToName(onlyUsername);
     result = result.filter((encounter) => usernameToName(encounter.username ?? '') === name);
-  }
-
-  if (onlySocialWorkers !== undefined) {
-    result = result.filter((encounter) =>
-      onlySocialWorkers.includes(usernameToName(encounter.username ?? '')),
-    );
   }
 
   if (encounterTypes !== undefined) {

@@ -1,10 +1,4 @@
-import { CURRENT_TEAM, isIntern, USERNAMES, usernameToName } from './usernames';
-
-it('spells every current team name as it appears in USERNAMES', () => {
-  const names = Object.values(USERNAMES);
-
-  expect(CURRENT_TEAM.filter((name) => !names.includes(name))).toEqual([]);
-});
+import { isIntern, usernameToName } from './usernames';
 
 describe('usernameToName', () => {
   it('returns display name for known username', () => {

@@ -13,7 +13,6 @@ import {
   rowChartHeight,
 } from './mosaic-charts';
 import { CURRENT_PROVIDER_VIEW } from './encounter-table';
-import { CURRENT_TEAM, usernameToName } from '../usernames';
 import { format as d3Format } from 'd3';
 import {
   type EncounterRow,
@@ -44,6 +43,7 @@ import {
   type TransformedEncounter,
 } from '../../../shared/transform';
 import { transform } from './load-encounters';
+import { usernameToName } from '../usernames';
 
 const log = { debug: (...args: unknown[]) => window.trackingTool.logDebug(...args) };
 
@@ -150,7 +150,6 @@ interface ReportState {
   transplantOnly: boolean;
   englishProficiencyOnly: boolean;
   currentProvidersOnly: boolean;
-  currentTeamOnly: boolean;
 }
 
 /** Identify the checkbox filters' clauses, so each checkbox replaces its own. */
@@ -167,7 +166,6 @@ const TIME_MEASURES: [Measure, string][] = [
 function needsReload(before: ReportState, after: ReportState) {
   return Boolean(
     after.encounters !== before.encounters ||
-    after.currentTeamOnly !== before.currentTeamOnly ||
     after.hideDocumentationAndCareCoordination !== before.hideDocumentationAndCareCoordination ||
     after.filterDocumentationTasks !== before.filterDocumentationTasks ||
     after.forceIndividualView !== before.forceIndividualView ||
@@ -228,7 +226,6 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
   state: ReportState = {
     categoryOrders: {},
     currentProvidersOnly: false,
-    currentTeamOnly: false,
     dateFrom: '',
     dateTo: '',
     englishProficiencyOnly: false,
@@ -285,7 +282,6 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     const defaults = {
       ...defaultDates(state.encounters ?? []),
       currentProvidersOnly: false,
-      currentTeamOnly: false,
       englishProficiencyOnly: false,
       filterDocumentationTasks: false,
       hideDocumentationAndCareCoordination: false,
@@ -359,20 +355,10 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     }
   }
 
-  /** Whether "Current team only" applies: the individual view names no one but the user. */
-  canFilterByTeam() {
-    return (
-      CURRENT_TEAM.length > 0 &&
-      this.props.audience === ReportAudience.ADMINISTRATOR &&
-      !this.state.forceIndividualView
-    );
-  }
-
   /** Loads the encounters that pass the top-row controls into DuckDB and redraws the charts. */
   async loadCharts() {
     const { audience, username } = this.props;
     const {
-      currentTeamOnly,
       dateFrom,
       dateTo,
       encounters,
@@ -392,7 +378,6 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       filterDocumentationTasks,
       onlyUsername:
         audience === ReportAudience.INDIVIDUAL && !includeEveryoneElse ? username : undefined,
-      onlySocialWorkers: currentTeamOnly && this.canFilterByTeam() ? CURRENT_TEAM : undefined,
       encounterTypes: REPORT_ENCOUNTER_TYPES[this.props.kind],
     });
 
@@ -437,9 +422,6 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     this.setState((state) => ({
       forceIndividualView: !state.forceIndividualView,
     }));
-
-  handleCurrentTeamOnlyChange = () =>
-    this.setState((state) => ({ currentTeamOnly: !state.currentTeamOnly }));
 
   handleIncludeEveryoneElseChange = () =>
     this.setState((state) => ({ includeEveryoneElse: !state.includeEveryoneElse }));
@@ -639,14 +621,6 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
               checked={forceIndividualView}
               label="Individual View"
               onChange={this.handleForceIndividualViewChange}
-            />
-          )}
-
-          {this.canFilterByTeam() && (
-            <Checkbox
-              checked={this.state.currentTeamOnly}
-              label="Current team only"
-              onChange={this.handleCurrentTeamOnlyChange}
             />
           )}
 
