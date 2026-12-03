@@ -3,7 +3,13 @@
  */
 import { afterFirstDraw, interactorFor, startFiltered, type VgApi } from './MosaicPlot';
 import { chartView, ENCOUNTER_COLUMNS, patientView } from './encounter-table';
-import { clauseList, type MosaicClient, Selection } from '@uwdata/mosaic-core';
+import {
+  clauseList,
+  clausePoints,
+  type MosaicClient,
+  Selection,
+  type SelectionClause,
+} from '@uwdata/mosaic-core';
 import { format, ticks as niceTicks } from 'd3';
 import { monthTicks, showValueLabels } from './month-axis';
 
@@ -298,60 +304,98 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
   fitOrderedRows(element, 'y', order);
   collapseWhenEmpty(element);
 
-  // Identifies this chart's clauses to the selection, which replaces them on each click. Kept
-  // per selection, so a rebuilt chart replaces the clause of the chart it replaces.
-  const clauseSource = listClauseSources.get(selection) ?? {};
-  listClauseSources.set(selection, clauseSource);
-
-  let selected = (selection.clauses.find((clause) => clause.source === clauseSource)?.value ??
-    []) as string[];
-
-  const publish = () =>
-    selection.update(
-      clauseList(column, selected.length ? selected : undefined, {
-        source: clauseSource,
-        clients: element.value.markSet,
-      }),
-    );
-
-  // the rebuilt chart's own marks replace the old chart's in the clause, so it isn't filtered by it
-  if (selected.length > 0) {
-    afterFirstDraw(element, publish);
-  }
-
-  const paint = grayUnselected(element, 'y', () => selected);
-
-  element.addEventListener('pointerdown', (event) => {
-    const target = event.target as Element;
-    const label = target.closest('g[aria-label="bar"]')
-      ? barCategory(element, 'y', target)
-      : undefined;
-
-    if (label === undefined) {
-      selected = [];
-    } else if (event.shiftKey || event.metaKey) {
-      selected = selected.includes(label)
-        ? selected.filter((item) => item !== label)
-        : [...selected, label];
-    } else {
-      selected = selected.length === 1 && selected[0] === label ? [] : [label];
-    }
-
-    publish();
-    paint();
+  clickToFilter(element, selection, {
+    categoryAt: (event) => {
+      const target = event.target as Element;
+      return target.closest(BAR_RECTS) ? barCategory(element, 'y', target) : undefined;
+    },
+    categoryOf: (rect) => barCategory(element, 'y', rect),
+    clause: (selected, clauseOptions) => clauseList(column, selected, clauseOptions),
   });
 
   return element;
 }
 
-/** Each list chart's clause source, by the selection its clicks publish to. */
-const listClauseSources = new WeakMap<Selection, object>();
+/** The categories a chart's clicks selected, and the source that marks its clause. */
+interface ClickState {
+  source: object;
+  selected: string[];
+}
+
+/**
+ * Kept per selection, so a chart rebuilt over the same selection starts with the clicks of the
+ * chart it replaces and replaces that chart's clause.
+ */
+const clickStates = new WeakMap<Selection, ClickState>();
+
+interface ClickToFilterOptions {
+  /** The category clicked, or undefined for a click outside every bar, which clears the filter. */
+  categoryAt: (event: PointerEvent) => string | undefined;
+  /** The category a drawn bar stands for. */
+  categoryOf: (rect: Element) => string | undefined;
+  /** The clause that keeps the encounters in the `selected` categories; none when undefined. */
+  clause: (
+    selected: string[] | undefined,
+    options: { source: object; clients: Set<MosaicClient> },
+  ) => SelectionClause;
+}
+
+/**
+ * Clicking a bar filters the other charts to its category and clicking it again clears the
+ * filter; shift- or cmd-click adds or removes a category. Unselected bars are grayed.
+ */
+function clickToFilter(element: PlotElement, selection: Selection, options: ClickToFilterOptions) {
+  const state = clickStates.get(selection) ?? { source: {}, selected: [] };
+  clickStates.set(selection, state);
+
+  const publish = () =>
+    selection.update(
+      options.clause(state.selected.length ? state.selected : undefined, {
+        source: state.source,
+        clients: element.value.markSet,
+      }),
+    );
+
+  // the rebuilt chart's own marks replace the old chart's in the clause, so it isn't filtered by it
+  if (state.selected.length > 0) {
+    afterFirstDraw(element, publish);
+  }
+
+  const paint = grayUnselected(element, options.categoryOf, () => state.selected);
+
+  element.addEventListener('pointerdown', (event) => {
+    const category = options.categoryAt(event);
+    const { selected } = state;
+
+    if (category === undefined) {
+      state.selected = [];
+    } else if (event.shiftKey || event.metaKey) {
+      state.selected = selected.includes(category)
+        ? selected.filter((item) => item !== category)
+        : [...selected, category];
+    } else {
+      state.selected = selected.length === 1 && selected[0] === category ? [] : [category];
+    }
+
+    publish();
+    paint();
+  });
+}
+
+/** A bar or rect mark's rectangles. */
+const BAR_RECTS = 'g[aria-label="bar"] rect, g[aria-label="rect"] rect';
+
+/** The value of a bar, from the query result column `field` its bars were drawn from. */
+function barValue(element: Element, field: string, rect: Element): unknown {
+  const index = (rect as Element & { __data__?: number }).__data__;
+  const values = (element as PlotElement).value.marks[0]?.data?.columns[field];
+  return index === undefined || !values ? undefined : values[index];
+}
 
 /** The category of a bar, from the query result column `field` its bars were drawn from. */
 function barCategory(element: Element, field: string, rect: Element) {
-  const index = (rect as Element & { __data__?: number }).__data__;
-  const values = (element as PlotElement).value.marks[0]?.data?.columns[field];
-  return index === undefined || !values ? undefined : String(values[index]);
+  const value = barValue(element, field, rect);
+  return value === undefined ? undefined : String(value);
 }
 
 /**
@@ -359,12 +403,16 @@ function barCategory(element: Element, field: string, rect: Element) {
  * painter. vgplot's highlight directive would do this, but it listens to its selection for good,
  * so a chart replaced by a rebuild keeps querying through its disconnected marks and throws.
  */
-function grayUnselected(element: Element, field: string, selected: () => unknown[]) {
+function grayUnselected(
+  element: Element,
+  categoryOf: (rect: Element) => string | undefined,
+  selected: () => unknown[],
+) {
   const paint = () => {
     const chosen = selected().map(String);
 
-    for (const rect of element.querySelectorAll('g[aria-label="bar"] rect')) {
-      const category = barCategory(element, field, rect);
+    for (const rect of element.querySelectorAll(BAR_RECTS)) {
+      const category = categoryOf(rect);
       const dimmed = chosen.length > 0 && category !== undefined && !chosen.includes(category);
       rect.setAttribute('fill', dimmed ? UNSELECTED_COLOR : BAR_COLOR);
     }
@@ -381,8 +429,10 @@ function grayUnselected(element: Element, field: string, selected: () => unknown
 /** Grays the bars a toggle on `selection` hasn't selected. */
 function grayUntoggled(element: Element, field: string, selection: Selection) {
   const toggle = interactorFor(element, selection);
-  grayUnselected(element, field, () =>
-    ((toggle.value ?? []) as unknown[][]).map((point) => point[0]),
+  grayUnselected(
+    element,
+    (rect) => barCategory(element, field, rect),
+    () => ((toggle.value ?? []) as unknown[][]).map((point) => point[0]),
   );
 }
 
@@ -467,7 +517,7 @@ export interface MonthChartOptions {
 
 /**
  * Bars per month on a time axis. Every month in range keeps its slot, so the axis stays put
- * while other charts filter. Dragging across the chart filters the other charts to that range.
+ * while other charts filter. Clicking a month filters the other charts to it.
  */
 export function monthChart(vg: VgApi, options: MonthChartOptions) {
   const { key, filters, width, height, months, marginLeft, marginRight } = options;
@@ -494,9 +544,6 @@ export function monthChart(vg: VgApi, options: MonthChartOptions) {
       insetLeft: 1,
       insetRight: 1,
     }),
-    // The brush rectangle shows the selected range. A highlight would add the date condition
-    // to this chart's per-month GROUP BY query, where encounter_date isn't grouped.
-    vg.intervalX({ as: selection, field: 'encounter_date' }),
   ];
 
   if (showValueLabels(bandWidth)) {
@@ -511,7 +558,7 @@ export function monthChart(vg: VgApi, options: MonthChartOptions) {
     );
   }
 
-  return vg.plot(
+  const element = vg.plot(
     ...marks,
     vg.xScale('utc'),
     vg.xDomain(first ? [monthStart(first), end] : []),
@@ -530,5 +577,38 @@ export function monthChart(vg: VgApi, options: MonthChartOptions) {
     vg.marginLeft(marginLeft),
     vg.marginRight(marginRight),
     vg.style(FONT),
-  );
+  ) as PlotElement;
+
+  clickToFilter(element, selection, {
+    // anywhere in a month's column, since a quiet month's bar is too short to hit
+    categoryAt: (event) => {
+      const month = monthAt(element, event);
+      return month !== undefined && months.includes(month) ? month : undefined;
+    },
+    categoryOf: (rect) => {
+      const start = barValue(element, 'x1', rect);
+      return start === undefined ? undefined : monthKeyOf(new Date(start as Date | number));
+    },
+    clause: (selected, clauseOptions) =>
+      clausePoints(
+        ['month'],
+        selected?.map((month) => [month]),
+        clauseOptions,
+      ),
+  });
+
+  return element;
+}
+
+/** The 'yyyy-MM' month under the pointer on a month chart's time axis. */
+export function monthAt(element: Element, event: PointerEvent): string | undefined {
+  const svg = element.querySelector('svg') as
+    | (SVGSVGElement & { scale(name: 'x'): { invert(x: number): Date } })
+    | null;
+
+  if (!svg) {
+    return undefined;
+  }
+
+  return monthKeyOf(svg.scale('x').invert(event.clientX - svg.getBoundingClientRect().left));
 }

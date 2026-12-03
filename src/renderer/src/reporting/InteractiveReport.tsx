@@ -6,6 +6,7 @@ import { clausePoint } from '@uwdata/mosaic-core';
 import {
   columnChart,
   type Measure,
+  monthAt,
   monthChart,
   monthKeyOf,
   ReportFilters,
@@ -470,20 +471,13 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     });
 
     // Bars are too narrow for a value label over several years, so the month under the
-    // pointer is written next to the chart title. The brush overlay covers the bars, so the
-    // month comes from the pointer's position on the x scale rather than the element under it.
+    // pointer is written next to the chart title: the month whose column the pointer is in, as
+    // a quiet month's bar is too short to point at.
     element.addEventListener('pointermove', (event: PointerEvent) => {
-      const svg = element.querySelector('svg') as PlotSvg | null;
       const bars = (element as HTMLElement & { value?: PlotWithMarks }).value?.marks[0]?.data;
+      const month = monthAt(element, event);
 
-      if (!svg || !bars) {
-        return;
-      }
-
-      const date = svg.scale('x').invert(event.clientX - svg.getBoundingClientRect().left);
-      const month = monthKeyOf(date);
-
-      if (!this.state.months.includes(month)) {
+      if (!bars || month === undefined || !this.state.months.includes(month)) {
         this.setState({ monthReadout: '' });
         return;
       }
@@ -910,6 +904,3 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 interface PlotWithMarks {
   marks: { data?: { columns: Record<string, unknown[]> } }[];
 }
-
-/** Observable Plot's SVG, which exposes its scales. */
-type PlotSvg = SVGSVGElement & { scale(name: 'x'): { invert(pixels: number): Date } };
