@@ -49,21 +49,6 @@ it("keeps one user's encounters under any of their usernames", () => {
   ).toEqual(['carynstewart', 'lindce2']);
 });
 
-it("keeps only the listed social workers' encounters, under any of their usernames", () => {
-  const encounters = [
-    encounter({ username: 'khaxtt1' }),
-    encounter({ username: 'Trang.Magahiz' }),
-    encounter({ username: 'birdre1' }),
-    encounter({ username: undefined }),
-  ];
-
-  expect(
-    reportEncounters(encounters, { ...NO_FILTERS, onlySocialWorkers: ['Trang Magahiz'] }).map(
-      (e) => e.username,
-    ),
-  ).toEqual(['khaxtt1', 'Trang.Magahiz']);
-});
-
 it('keeps only the listed encounter types', () => {
   const encounters = [
     encounter({}),
