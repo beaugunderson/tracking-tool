@@ -7,7 +7,14 @@ div.mosaic-chart {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 1em 1.5em;
-  margin: 1em 0;
+  margin: 1em 0 0.75em;
+}
+
+/* the measure buttons and Reset filters, on one line under the totals */
+.report-controls {
+  display: flex;
+  align-items: center;
+  gap: 1.5em;
 }
 
 .ui.statistics.report-stats > .statistic {
