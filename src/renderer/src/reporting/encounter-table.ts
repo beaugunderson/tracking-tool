@@ -22,6 +22,10 @@ export const MAX_INTERVENTIONS_BUCKET = 10;
 export const TIME_BIN_WIDTH = 10;
 export const TIME_BIN_MAX = 100;
 
+/** The `transplant` and `english_proficiency` values of the patients the report can filter to. */
+export const TRANSPLANT_PATIENT = 'Transplant patient';
+export const LEP_PATIENT = 'LEP';
+
 /** The social worker every encounter but the individual's is grouped under in an individual view. */
 export const EVERYONE_ELSE = 'Everyone else';
 
@@ -176,8 +180,8 @@ export function encounterRow(
     age_bucket: isPatient ? ageBucket(encounter) : null,
     diagnosis_type: present(encounter.diagnosisType),
     stage: isPatient ? encounter.diagnosisStage || 'N/A' : null,
-    transplant: yesNo(encounter.transplant, 'Transplant patient', 'Non-transplant patient'),
-    english_proficiency: yesNo(encounter.limitedEnglishProficiency, 'LEP', 'Non-LEP'),
+    transplant: yesNo(encounter.transplant, TRANSPLANT_PATIENT, 'Non-transplant patient'),
+    english_proficiency: yesNo(encounter.limitedEnglishProficiency, LEP_PATIENT, 'Non-LEP'),
     gad: present(encounter.gadScoreLabel),
     moca: present(encounter.mocaScoreLabel),
     phq: present(encounter.phqScoreLabel),

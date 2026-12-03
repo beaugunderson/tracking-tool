@@ -12,7 +12,7 @@ import {
   rowChart,
   rowChartHeight,
 } from './mosaic-charts';
-import { CURRENT_PROVIDER_VIEW } from './encounter-table';
+import { CURRENT_PROVIDER_VIEW, LEP_PATIENT, TRANSPLANT_PATIENT } from './encounter-table';
 import { format as d3Format } from 'd3';
 import {
   type EncounterRow,
@@ -21,8 +21,8 @@ import {
   TIME_BIN_MAX,
   TIME_BIN_WIDTH,
 } from './encounter-table';
+import { type FilterStat, formatTotal, ReportStats, useTotals } from './ReportStats';
 import { format, parse, subYears } from 'date-fns';
-import { formatTotal, ReportStats, useTotals } from './ReportStats';
 import { loadEncounterRows } from './duckdb';
 import { map, maxBy, minBy, zipObject } from 'lodash';
 import { MENTAL_HEALTH_INTERVENTION_NAMES } from '../patient-interventions';
@@ -218,8 +218,14 @@ function TechniqueTotal({ filters }: { filters: ReportFilters }) {
   return <>{formatTotal(useTotals(filters)?.interventionTechniques)}</>;
 }
 
-function Stats({ filters, patients }: { filters: ReportFilters; patients: boolean }) {
-  return <ReportStats patients={patients} totals={useTotals(filters)} />;
+interface StatsProps {
+  filters: ReportFilters;
+  patients: boolean;
+  filterStats: FilterStat[];
+}
+
+function Stats({ filters, patients, filterStats }: StatsProps) {
+  return <ReportStats filterStats={filterStats} patients={patients} totals={useTotals(filters)} />;
 }
 
 export class InteractiveReport extends React.Component<ReportProps, ReportState> {
@@ -250,12 +256,12 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
   applyCheckboxFilters({ transplantOnly, englishProficiencyOnly }: ReportState) {
     this.filters.crossfilter.update(
-      clausePoint('transplant', transplantOnly ? 'Transplant patient' : undefined, {
+      clausePoint('transplant', transplantOnly ? TRANSPLANT_PATIENT : undefined, {
         source: TRANSPLANT_FILTER,
       }),
     );
     this.filters.crossfilter.update(
-      clausePoint('english_proficiency', englishProficiencyOnly ? 'LEP' : undefined, {
+      clausePoint('english_proficiency', englishProficiencyOnly ? LEP_PATIENT : undefined, {
         source: ENGLISH_PROFICIENCY_FILTER,
       }),
     );
@@ -631,28 +637,33 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
               onChange={this.handleIncludeEveryoneElseChange}
             />
           )}
-
-          {!isOtherReport && (
-            <>
-              <Checkbox
-                checked={transplantOnly}
-                label="Transplant patients only"
-                onChange={this.handleTransplantOnlyChange}
-              />
-
-              <Checkbox
-                checked={englishProficiencyOnly}
-                label="LEP patients only"
-                onChange={this.handleEnglishProficiencyOnlyChange}
-              />
-            </>
-          )}
         </div>
 
         {version > 0 && (
           <>
             {/* not keyed by version: the previous totals stay up until the new ones arrive */}
-            <Stats filters={this.filters} patients={!isOtherReport} />
+            <Stats
+              filterStats={
+                isOtherReport
+                  ? []
+                  : [
+                      {
+                        label: 'Transplant patients',
+                        total: 'transplantPatients',
+                        active: transplantOnly,
+                        onToggle: this.handleTransplantOnlyChange,
+                      },
+                      {
+                        label: 'LEP patients',
+                        total: 'lepPatients',
+                        active: englishProficiencyOnly,
+                        onToggle: this.handleEnglishProficiencyOnlyChange,
+                      },
+                    ]
+              }
+              filters={this.filters}
+              patients={!isOtherReport}
+            />
 
             <br />
 
