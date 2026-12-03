@@ -60,6 +60,8 @@ interface TrackingToolAPI {
     encounterTypes?: string[];
     knownVersion?: string;
   }): Promise<{ version: string; json?: string }>;
+  /** Asks where to save, then writes; resolves to the file's path, or null when canceled. */
+  saveOtherLocationDiagnostics(knownLocations: string[]): Promise<string | null>;
   onReportProgress(
     callback: (progress: { phase: string; current: number; total: number }) => void,
   ): () => void;

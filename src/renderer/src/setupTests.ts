@@ -40,6 +40,7 @@ window.trackingTool = {
   fixesRemove: vi.fn().mockResolvedValue(1),
 
   reportTransform: vi.fn().mockResolvedValue({ version: 'test', json: '[]' }),
+  saveOtherLocationDiagnostics: vi.fn().mockResolvedValue(null),
   onReportProgress: vi.fn().mockReturnValue(() => {}),
 
   findInPage: vi.fn(),

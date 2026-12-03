@@ -28,6 +28,7 @@ import { format as d3Format } from 'd3';
 import { type FilterStat, formatTotal, ReportStats, useTotals } from './ReportStats';
 import { format, parse, subYears } from 'date-fns';
 import { loadEncounterRows } from './duckdb';
+import { LOCATIONS } from '../options';
 import { map, maxBy, minBy, zipObject } from 'lodash';
 import { MENTAL_HEALTH_INTERVENTION_NAMES } from '../patient-interventions';
 import { monthRange, monthTitle } from './month-axis';
@@ -49,7 +50,10 @@ import {
 import { transform } from './load-encounters';
 import { usernameToName } from '../usernames';
 
-const log = { debug: (...args: unknown[]) => window.trackingTool.logDebug(...args) };
+const log = {
+  debug: (...args: unknown[]) => window.trackingTool.logDebug(...args),
+  error: (...args: unknown[]) => window.trackingTool.logError(...args),
+};
 
 const MENTAL_HEALTH_INTERVENTION_SET = new Set(MENTAL_HEALTH_INTERVENTION_NAMES);
 
@@ -454,6 +458,15 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
   print = () => window.print();
 
+  /** Saves a file without patient information about where Other encounters' locations come from. */
+  saveLocationDiagnostics = async () => {
+    try {
+      await window.trackingTool.saveOtherLocationDiagnostics([...LOCATIONS]);
+    } catch (err) {
+      log.error(`saving location diagnostics failed (${(err as Error).name})`);
+    }
+  };
+
   handleDateFromChange = (_e: React.SyntheticEvent, data: { value: string }) =>
     this.setState({ dateFrom: data.value });
   handleDateToChange = (_e: React.SyntheticEvent, data: { value: string }) =>
@@ -627,6 +640,9 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       <div className={hideSocialWorkers ? 'hide-social-workers' : ''} ref={this.root}>
         <div className="button-row">
           <Button onClick={this.print}>Print</Button>
+          {isOtherReport && (
+            <Button onClick={this.saveLocationDiagnostics}>Save location diagnostics…</Button>
+          )}
 
           <Input
             className="short-label"
