@@ -5,3 +5,14 @@
 .relative-time {
   color: #aaa;
 }
+
+/* Transplant, LEP and Psychosocial completed, with the psychosocial date right after its checkbox */
+.ui.form .fields.patient-flags {
+  align-items: center;
+  min-height: 2.5em;
+}
+
+.ui.form .fields.patient-flags input[type='date'] {
+  padding-top: 0.4em;
+  padding-bottom: 0.4em;
+}

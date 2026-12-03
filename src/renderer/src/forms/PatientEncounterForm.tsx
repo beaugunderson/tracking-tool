@@ -871,7 +871,7 @@ function UnwrappedPatientEncounterForm({
         />
       </Form.Group>
 
-      <Form.Group>
+      <Form.Group className="patient-flags">
         <Form.Field
           control={Checkbox}
           disabled={!values.patientName}
@@ -907,12 +907,13 @@ function UnwrappedPatientEncounterForm({
 
         {values.psychosocialCompleted && (
           <Form.Field
+            aria-label="Psychosocial date"
             control={Input}
             disabled={!values.patientName}
             error={!!(touched.psychosocialCompletedDate && errors.psychosocialCompletedDate)}
             id="input-psychosocial-completed-date"
-            label="Psychosocial Date"
             name="psychosocialCompletedDate"
+            size="mini"
             onBlur={handleBlur}
             onChange={handleChange}
             type="date"
