@@ -1,6 +1,7 @@
 import './InteractiveReport.css';
 import React from 'react';
 import { Button, Checkbox, Input } from 'semantic-ui-react';
+import { type CategoryOrders, categoryOrders } from './category-order';
 import { clausePoint } from '@uwdata/mosaic-core';
 import {
   columnChart,
@@ -139,8 +140,8 @@ interface ReportState {
   /** Every month in the loaded date range. */
   months: string[];
   monthReadout: string;
-  /** How many categories each row chart has, to size it. */
-  categoryCounts: Partial<Record<keyof EncounterRow, number>>;
+  /** The order of each row chart's bars, which also sizes it. */
+  categoryOrders: CategoryOrders;
   /** Bumped whenever the table reloads or filters reset, which rebuilds every chart. */
   version: number;
   windowWidth?: number;
@@ -162,30 +163,26 @@ const TIME_MEASURES: [Measure, string][] = [
   ['patients', 'Patients'],
 ];
 
-const YEARS_SHOWN_BY_DEFAULT = 5;
-
-function countCategories(rows: EncounterRow[]): ReportState['categoryCounts'] {
-  const values = new Map<keyof EncounterRow, Set<unknown>>();
-
-  for (const row of rows) {
-    for (const [column, value] of Object.entries(row) as [keyof EncounterRow, unknown][]) {
-      let set = values.get(column);
-
-      if (!set) {
-        set = new Set();
-        values.set(column, set);
-      }
-
-      for (const item of Array.isArray(value) ? value : [value]) {
-        if (item !== null) {
-          set.add(item);
-        }
-      }
-    }
-  }
-
-  return Object.fromEntries([...values].map(([column, set]) => [column, set.size]));
+/** Whether going from `before` to `after` changes which encounters are loaded into the charts. */
+function needsReload(before: ReportState, after: ReportState) {
+  return Boolean(
+    after.encounters !== before.encounters ||
+    after.currentTeamOnly !== before.currentTeamOnly ||
+    after.hideDocumentationAndCareCoordination !== before.hideDocumentationAndCareCoordination ||
+    after.filterDocumentationTasks !== before.filterDocumentationTasks ||
+    after.forceIndividualView !== before.forceIndividualView ||
+    after.includeEveryoneElse !== before.includeEveryoneElse ||
+    (after.dateFrom &&
+      after.dateTo &&
+      (after.dateFrom !== before.dateFrom || after.dateTo !== before.dateTo)),
+  );
 }
+
+function measureName(measure: Measure) {
+  return TIME_MEASURES.find(([each]) => each === measure)![1];
+}
+
+const YEARS_SHOWN_BY_DEFAULT = 5;
 
 /** The first and last encounter dates, as 'yyyy-MM-dd'. */
 function encounterDateRange(encounters: TransformedEncounter[]) {
@@ -229,7 +226,7 @@ function Stats({ filters, patients }: { filters: ReportFilters; patients: boolea
 
 export class InteractiveReport extends React.Component<ReportProps, ReportState> {
   state: ReportState = {
-    categoryCounts: {},
+    categoryOrders: {},
     currentProvidersOnly: false,
     currentTeamOnly: false,
     dateFrom: '',
@@ -248,10 +245,10 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
   filters = new ReportFilters(CHART_KEYS);
 
-  /** Replaces every chart filter, keeping the checkbox filters that are on. */
-  resetFilters() {
+  /** Replaces every chart filter, keeping the checkbox filters that are on in `state`. */
+  resetFilters(state: ReportState = this.state) {
     this.filters = new ReportFilters(CHART_KEYS);
-    this.applyCheckboxFilters(this.state);
+    this.applyCheckboxFilters(state);
   }
 
   applyCheckboxFilters({ transplantOnly, englishProficiencyOnly }: ReportState) {
@@ -279,9 +276,32 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     }));
   };
 
+  /**
+   * Clears every chart filter and returns the controls to their defaults, except Individual View
+   * and Include everyone else: someone else may be looking at the screen.
+   */
   handleReset = () => {
-    this.resetFilters();
-    this.setState((state) => ({ version: state.version + 1 }));
+    const { state } = this;
+    const defaults = {
+      ...defaultDates(state.encounters ?? []),
+      currentProvidersOnly: false,
+      currentTeamOnly: false,
+      englishProficiencyOnly: false,
+      filterDocumentationTasks: false,
+      hideDocumentationAndCareCoordination: false,
+      timeMeasure: 'encounters' as Measure,
+      transplantOnly: false,
+    };
+    const next = { ...state, ...defaults };
+
+    // componentDidUpdate reloads the charts when a control that chooses the encounters changed
+    if (needsReload(state, next)) {
+      this.setState(defaults);
+      return;
+    }
+
+    this.resetFilters(next);
+    this.setState((current) => ({ ...defaults, version: current.version + 1 }));
   };
 
   handleTransplantOnlyChange = () =>
@@ -296,7 +316,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       () => this.applyCheckboxFilters(this.state),
     );
 
-  /** Switches what the month and weekday charts count; the rebuilt charts keep their filters. */
+  /** Switches what the measured charts count; the rebuilt charts keep their filters. */
   handleTimeMeasureChange = (timeMeasure: Measure) => this.setState({ timeMeasure });
 
   handleCurrentProvidersOnlyChange = () => {
@@ -334,18 +354,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
   }
 
   async componentDidUpdate(_prevProps: ReportProps, prevState: ReportState) {
-    if (
-      this.state.encounters !== prevState.encounters ||
-      this.state.currentTeamOnly !== prevState.currentTeamOnly ||
-      this.state.hideDocumentationAndCareCoordination !==
-        prevState.hideDocumentationAndCareCoordination ||
-      this.state.filterDocumentationTasks !== prevState.filterDocumentationTasks ||
-      this.state.forceIndividualView !== prevState.forceIndividualView ||
-      this.state.includeEveryoneElse !== prevState.includeEveryoneElse ||
-      (this.state.dateFrom &&
-        this.state.dateTo &&
-        (this.state.dateFrom !== prevState.dateFrom || this.state.dateTo !== prevState.dateTo))
-    ) {
+    if (needsReload(prevState, this.state)) {
       await this.loadCharts();
     }
   }
@@ -406,7 +415,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
     this.resetFilters();
     this.setState((state) => ({
-      categoryCounts: countCategories(rows),
+      categoryOrders: categoryOrders(rows),
       months,
       version: state.version + 1,
     }));
@@ -534,8 +543,9 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     columns: number,
     extra: Partial<Parameters<typeof rowChart>[1]> = {},
   ) {
-    // A fixed order lists every category, including ones with no encounters
-    const rows = this.state.categoryCounts[column] ?? 0;
+    // largest first by what the bars count, unless the chart has an order of its own
+    const order =
+      extra.order ?? this.state.categoryOrders[column]?.[extra.measure ?? 'encounters'];
 
     return (vg: VgApi) =>
       rowChart(vg, {
@@ -543,8 +553,9 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
         column,
         filters: this.filters,
         width: this.width(columns),
-        height: rowChartHeight(rows),
+        height: rowChartHeight(order?.length ?? 0),
         ...extra,
+        order: order ?? [],
       });
   }
 
@@ -587,7 +598,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
     const { englishProficiencyOnly, includeEveryoneElse, timeMeasure, transplantOnly } =
       this.state;
-    const timeMeasureName = TIME_MEASURES.find(([measure]) => measure === timeMeasure)![1];
+    const timeMeasureName = measureName(timeMeasure);
     const isOtherReport = this.props.kind === ReportKind.OTHER;
 
     return (
@@ -745,11 +756,6 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
         <div className="clear" />
 
-        {this.renderChart(
-          'location-chart',
-          'Encounters per Location',
-          this.row('location', 'location', 2),
-        )}
         {this.renderSocialWorkerChart(2)}
 
         <div className="clear" />
@@ -757,27 +763,50 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     );
   }
 
-  renderSocialWorkerChart(columns: number) {
+  /** A chart whose bars count what the Encounters/Hours/Patients buttons choose. */
+  renderMeasuredChart(
+    id: string,
+    title: React.ReactNode,
+    key: string,
+    column: keyof EncounterRow,
+    columns: number,
+    extra: Partial<Parameters<typeof rowChart>[1]> = {},
+  ) {
+    const { timeMeasure } = this.state;
+
     return this.renderChart(
+      id,
+      title,
+      this.row(key, column, columns, { ...extra, measure: timeMeasure }),
+      [timeMeasure],
+    );
+  }
+
+  renderSocialWorkerChart(columns: number) {
+    return this.renderMeasuredChart(
       'user-chart',
       <>
-        Encounters per Social Worker &nbsp;&nbsp;&nbsp;
+        {measureName(this.state.timeMeasure)} per Social Worker &nbsp;&nbsp;&nbsp;
         <Checkbox label="Hide" onChange={this.handleHideSocialWorkersChange} />
       </>,
-      this.row('social_worker', 'social_worker', columns, {
-        // the individual view opens on the user's own encounters
+      'social_worker',
+      'social_worker',
+      columns,
+      // the individual view opens on the user's own encounters
+      {
         selected: this.state.forceIndividualView ? usernameToName(this.props.username) : undefined,
-      }),
+      },
     );
   }
 
   /** The Interactive Report's charts below the time charts. */
   renderAllEncounterCharts() {
-    const { currentProvidersOnly, hideDocumentationAndCareCoordination } = this.state;
+    const { currentProvidersOnly, hideDocumentationAndCareCoordination, timeMeasure } = this.state;
+    const name = measureName(timeMeasure);
 
     return (
       <>
-        {this.renderChart('test-chart', 'Tests Given', this.row('tests', 'tests', 4))}
+        {this.renderChart('test-chart', 'Assessments', this.row('tests', 'tests', 4))}
         {this.renderChart(
           'phq-chart',
           'PHQ Scores',
@@ -796,16 +825,14 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
         <div className="clear" />
 
-        {this.renderChart(
+        {this.renderMeasuredChart(
           'location-chart',
-          'Encounters per Location',
-          this.row('location', 'location', 3),
+          `${name} per Location`,
+          'location',
+          'location',
+          3,
         )}
-        {this.renderChart(
-          'clinic-chart',
-          'Encounters per Clinic',
-          this.row('clinic', 'clinic', 3),
-        )}
+        {this.renderMeasuredChart('clinic-chart', `${name} per Clinic`, 'clinic', 'clinic', 3)}
         {this.renderSocialWorkerChart(3)}
 
         <div className="clear" />
@@ -851,26 +878,34 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
           }),
           [currentProvidersOnly],
         )}
-        {this.renderChart(
+        {this.renderMeasuredChart(
           'intervention-techniques-chart',
           <>
-            Intervention techniques (encounters): <TechniqueTotal filters={this.filters} />
+            Intervention techniques ({name.toLowerCase()})
+            {/* the total counts techniques checked, which only matches the bars when they count encounters */}
+            {timeMeasure === 'encounters' && (
+              <>
+                : <TechniqueTotal filters={this.filters} />
+              </>
+            )}
           </>,
-          this.row('intervention_techniques', 'intervention_techniques', 2, {
-            clickable: false,
-          }),
+          'intervention_techniques',
+          'intervention_techniques',
+          2,
         )}
-        {this.renderChart(
+        {this.renderMeasuredChart(
           'intervention-chart',
           <>
-            Intervention (encounters) &nbsp;&nbsp;&nbsp;
+            Interventions ({name.toLowerCase()}) &nbsp;&nbsp;&nbsp;
             <Checkbox
               checked={hideDocumentationAndCareCoordination}
               label="Hide Documentation and Care Coordination"
               onChange={this.handleHideDocumentationAndCareCoordinationChange}
             />
           </>,
-          this.row('interventions', 'interventions', 2),
+          'interventions',
+          'interventions',
+          2,
         )}
 
         <div className="clear" />

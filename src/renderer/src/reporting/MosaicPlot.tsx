@@ -20,21 +20,35 @@ type PlotElement = Element & {
 const INITIAL_FILTERS = Symbol('initial filters');
 
 /**
- * Starts a chart with the brush or toggle that publishes to `selection` set to `value`. The
- * chart draws the value at once; the filter it makes is published once the chart has drawn,
- * since publishing while its marks are still initializing freezes every chart. A rebuilt chart
- * that inherits a filter from the chart it replaces keeps that one instead.
+ * Publishes a chart's starting filter once the chart has drawn: publishing while its marks are
+ * still initializing freezes every chart. A rebuilt chart whose brushes and toggles inherit
+ * filters from the chart it replaces publishes those instead.
  */
-export function startFiltered(element: Element, selection: unknown, value: unknown) {
+export function afterFirstDraw(element: Element, publish: () => void) {
   const plot = element as PlotElement;
-  const interactor = plot.value?.interactors?.find((each) => each.selection === selection);
+  plot[INITIAL_FILTERS] = [...(plot[INITIAL_FILTERS] ?? []), publish];
+}
+
+/** A built chart's brush or toggle that publishes to `selection`. */
+export function interactorFor(element: Element, selection: unknown): Interactor {
+  const interactor = (element as PlotElement).value?.interactors?.find(
+    (each) => each.selection === selection,
+  );
 
   if (!interactor) {
     throw new Error('the chart has no brush or toggle for this selection');
   }
 
+  return interactor;
+}
+
+/** Starts a chart with the brush or toggle that publishes to `selection` set to `value`. */
+export function startFiltered(element: Element, selection: unknown, value: unknown) {
+  const interactor = interactorFor(element, selection);
+
+  // the chart draws the value at once
   interactor.value = value;
-  (plot[INITIAL_FILTERS] ??= []).push(() => interactor.selection.update(interactor.clause(value)));
+  afterFirstDraw(element, () => interactor.selection.update(interactor.clause(value)));
 }
 
 /**

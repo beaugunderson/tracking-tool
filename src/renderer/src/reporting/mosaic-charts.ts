@@ -1,11 +1,11 @@
 /**
  * vgplot chart builders for the interactive report, styled after the dc.js charts they replace.
  */
+import { afterFirstDraw, interactorFor, startFiltered, type VgApi } from './MosaicPlot';
 import { chartView, ENCOUNTER_COLUMNS, patientView } from './encounter-table';
 import { clauseList, type MosaicClient, Selection } from '@uwdata/mosaic-core';
 import { format, ticks as niceTicks } from 'd3';
 import { monthTicks, showValueLabels } from './month-axis';
-import { startFiltered, type VgApi } from './MosaicPlot';
 
 export const BAR_COLOR = '#6baed6';
 export const UNSELECTED_COLOR = '#ccc';
@@ -50,32 +50,17 @@ type PlotInstance = {
 };
 
 /**
- * Resizes a row chart to the number of bars it shows after each redraw, so filtering a
- * 90-provider chart down to a few providers shrinks it rather than drawing a few huge bars.
+ * After each redraw, shows the categories that have bars, in `order`, and sizes the chart to
+ * them: an empty category leaves no blank slot, and filtering a 90-provider chart down to a few
+ * providers shrinks it rather than drawing a few huge bars. `field` is the query result column
+ * holding the categories.
  */
-function fitHeightToRows(element: Element) {
-  const plot = (element as Element & { value: PlotInstance }).value;
-
-  new MutationObserver(() => {
-    const rows = plot.marks[0]?.data?.numRows;
-
-    if (rows !== undefined && plot.setAttribute('height', rowChartHeight(rows))) {
-      plot.update();
-    }
-  }).observe(element, { childList: true });
-}
-
-/**
- * Like fitHeightToRows, for a chart with a fixed category order: after each redraw it shows the
- * categories that have bars, in that order, so an empty category leaves no blank slot.
- */
-function fitOrderedRows(element: Element, column: Column, order: string[]) {
+function fitOrderedRows(element: Element, field: string, order: string[]) {
   const plot = (element as Element & { value: PlotInstance }).value;
   let shown = '';
 
   new MutationObserver(() => {
-    // a y channel that names a field keeps that field's name in the query result
-    const present = new Set(plot.marks[0]?.data?.columns?.[column] ?? []);
+    const present = new Set(plot.marks[0]?.data?.columns?.[field] ?? []);
     const domain = order.filter((category) => present.has(category));
     const key = JSON.stringify(domain);
 
@@ -121,16 +106,16 @@ function measure(vg: VgApi, what: Measure) {
     case 'patients':
       return vg.count('mrn').distinct();
     case 'hours':
-      return vg.sql`round(sum(hours))`;
+      // tenths, so a few short encounters don't round to an empty bar
+      return vg.sql`round(sum(hours), 1)`;
     default:
       return vg.count();
   }
 }
 
 /**
- * Filters shared by every chart. Each chart writes its clicks to its own selection, which its
- * bars are highlighted by; `crossfilter` combines them and filters every chart but the one
- * clicked.
+ * Filters shared by every chart. Each chart writes its clicks to its own selection, which grays
+ * its unclicked bars; `crossfilter` combines them and filters every chart but the one clicked.
  */
 export class ReportFilters {
   readonly crossfilter: Selection;
@@ -174,10 +159,8 @@ export interface RowChartOptions {
   width: number;
   height: number;
   measure?: Measure;
-  /** Top-to-bottom order of categories (those with no bars are left out); largest first when omitted. */
-  order?: string[];
-  /** Whether clicking a bar filters the other charts (default true). */
-  clickable?: boolean;
+  /** Top-to-bottom order of the categories; those with no bars are left out. */
+  order: string[];
   /** Table or view to draw from; the column's chart view when omitted. */
   view?: string;
   /** A category whose bar starts out clicked, filtering the other charts to it. */
@@ -193,7 +176,7 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
     return listRowChart(vg, options);
   }
 
-  const { key, column, filters, width, height, order, clickable = true } = options;
+  const { key, column, filters, width, height, order } = options;
   const value = () => measure(vg, options.measure ?? 'encounters');
   const selection = filters.chart(key);
   const from = () => rowsOf(vg, options.view ?? chartView(column), filters, options.measure);
@@ -203,17 +186,10 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
       x: value(),
       y: column,
       fill: BAR_COLOR,
-      ...(order ? {} : { sort: { y: '-x' } }),
       insetTop: 1,
       insetBottom: 1,
     }),
-    ...(clickable
-      ? [
-          vg.toggleY({ as: selection }),
-          // the JS directive takes styles as flat options; its docs show a `channels` object
-          vg.highlight({ by: selection, fill: UNSELECTED_COLOR }),
-        ]
-      : []),
+    vg.toggleY({ as: selection }),
     vg.text(from(), {
       x: barStart(vg),
       y: column,
@@ -230,7 +206,7 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
       dx: -8,
       fill: 'black',
     }),
-    ...(order ? [vg.yDomain(order)] : []),
+    vg.yDomain(order),
     vg.width(width),
     vg.height(height),
     vg.marginLeft(48),
@@ -244,14 +220,12 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
     vg.style(FONT),
   );
 
-  if (order) {
-    fitOrderedRows(element, column, order);
-  } else {
-    fitHeightToRows(element);
-  }
+  // a y channel that names a field keeps that field's name in the query result
+  fitOrderedRows(element, column, order);
   collapseWhenEmpty(element);
+  grayUntoggled(element, column, selection);
 
-  if (clickable && options.selected !== undefined) {
+  if (options.selected !== undefined) {
     startFiltered(element, selection, [[options.selected]]);
   }
 
@@ -276,7 +250,7 @@ type PlotElement = HTMLElement & {
  * Upstream: https://github.com/uwdata/mosaic/issues/1432
  */
 export function listRowChart(vg: VgApi, options: RowChartOptions) {
-  const { key, column, filters, width, height, clickable = true } = options;
+  const { key, column, filters, width, height, order } = options;
   const value = () => measure(vg, options.measure ?? 'encounters');
   const category = () => vg.sql`unnest(${vg.column(column)})`;
   const from = () => rowsOf(vg, chartView(column), filters, options.measure);
@@ -287,7 +261,6 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
       x: value(),
       y: category(),
       fill: BAR_COLOR,
-      sort: { y: '-x' },
       insetTop: 1,
       insetBottom: 1,
     }),
@@ -307,6 +280,7 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
       dx: -8,
       fill: 'black',
     }),
+    vg.yDomain(order),
     vg.width(width),
     vg.height(height),
     vg.marginLeft(48),
@@ -320,37 +294,38 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
     vg.style(FONT),
   ) as PlotElement;
 
-  fitHeightToRows(element);
+  // an expression channel is named for the channel in the query result
+  fitOrderedRows(element, 'y', order);
   collapseWhenEmpty(element);
 
-  if (!clickable) {
-    return element;
+  // Identifies this chart's clauses to the selection, which replaces them on each click. Kept
+  // per selection, so a rebuilt chart replaces the clause of the chart it replaces.
+  const clauseSource = listClauseSources.get(selection) ?? {};
+  listClauseSources.set(selection, clauseSource);
+
+  let selected = (selection.clauses.find((clause) => clause.source === clauseSource)?.value ??
+    []) as string[];
+
+  const publish = () =>
+    selection.update(
+      clauseList(column, selected.length ? selected : undefined, {
+        source: clauseSource,
+        clients: element.value.markSet,
+      }),
+    );
+
+  // the rebuilt chart's own marks replace the old chart's in the clause, so it isn't filtered by it
+  if (selected.length > 0) {
+    afterFirstDraw(element, publish);
   }
 
-  let selected: string[] = [];
-  // identifies this chart's clauses to the selection, which replaces them on each click
-  const clauseSource = {};
-
-  const barLabel = (rect: Element) => {
-    const index = (rect as Element & { __data__?: number }).__data__;
-    const bars = element.value.marks[0]?.data;
-    return index === undefined || !bars ? undefined : String(bars.columns.y[index]);
-  };
-
-  // Plot redraws its SVG on every update, so the gray-out is reapplied after each redraw
-  const paint = () => {
-    for (const rect of element.querySelectorAll('g[aria-label="bar"] rect')) {
-      const label = barLabel(rect);
-      const dimmed = selected.length > 0 && label !== undefined && !selected.includes(label);
-      rect.setAttribute('fill', dimmed ? UNSELECTED_COLOR : BAR_COLOR);
-    }
-  };
-
-  new MutationObserver(paint).observe(element, { childList: true, subtree: true });
+  const paint = grayUnselected(element, 'y', () => selected);
 
   element.addEventListener('pointerdown', (event) => {
     const target = event.target as Element;
-    const label = target.closest('g[aria-label="bar"]') ? barLabel(target) : undefined;
+    const label = target.closest('g[aria-label="bar"]')
+      ? barCategory(element, 'y', target)
+      : undefined;
 
     if (label === undefined) {
       selected = [];
@@ -362,16 +337,53 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
       selected = selected.length === 1 && selected[0] === label ? [] : [label];
     }
 
-    selection.update(
-      clauseList(column, selected.length ? selected : undefined, {
-        source: clauseSource,
-        clients: element.value.markSet,
-      }),
-    );
+    publish();
     paint();
   });
 
   return element;
+}
+
+/** Each list chart's clause source, by the selection its clicks publish to. */
+const listClauseSources = new WeakMap<Selection, object>();
+
+/** The category of a bar, from the query result column `field` its bars were drawn from. */
+function barCategory(element: Element, field: string, rect: Element) {
+  const index = (rect as Element & { __data__?: number }).__data__;
+  const values = (element as PlotElement).value.marks[0]?.data?.columns[field];
+  return index === undefined || !values ? undefined : String(values[index]);
+}
+
+/**
+ * Grays the bars whose category isn't in `selected()` after every redraw and click; returns the
+ * painter. vgplot's highlight directive would do this, but it listens to its selection for good,
+ * so a chart replaced by a rebuild keeps querying through its disconnected marks and throws.
+ */
+function grayUnselected(element: Element, field: string, selected: () => unknown[]) {
+  const paint = () => {
+    const chosen = selected().map(String);
+
+    for (const rect of element.querySelectorAll('g[aria-label="bar"] rect')) {
+      const category = barCategory(element, field, rect);
+      const dimmed = chosen.length > 0 && category !== undefined && !chosen.includes(category);
+      rect.setAttribute('fill', dimmed ? UNSELECTED_COLOR : BAR_COLOR);
+    }
+  };
+
+  // Plot redraws its SVG on every update
+  new MutationObserver(paint).observe(element, { childList: true, subtree: true });
+  // bubbles up from the svg, where a toggle has already taken the click
+  element.addEventListener('pointerdown', paint);
+
+  return paint;
+}
+
+/** Grays the bars a toggle on `selection` hasn't selected. */
+function grayUntoggled(element: Element, field: string, selection: Selection) {
+  const toggle = interactorFor(element, selection);
+  grayUnselected(element, field, () =>
+    ((toggle.value ?? []) as unknown[][]).map((point) => point[0]),
+  );
 }
 
 export interface ColumnChartOptions {
@@ -392,7 +404,7 @@ export function columnChart(vg: VgApi, options: ColumnChartOptions) {
   const value = () => measure(vg, options.measure ?? 'encounters');
   const selection = filters.chart(key);
 
-  return vg.plot(
+  const element = vg.plot(
     vg.barY(source(vg, column, filters, options.measure), {
       x: column,
       y: value(),
@@ -401,7 +413,6 @@ export function columnChart(vg: VgApi, options: ColumnChartOptions) {
       insetRight: 1,
     }),
     vg.toggleX({ as: selection }),
-    vg.highlight({ by: selection, fill: UNSELECTED_COLOR }),
     vg.text(source(vg, column, filters, options.measure), {
       x: column,
       y: value(),
@@ -425,6 +436,10 @@ export function columnChart(vg: VgApi, options: ColumnChartOptions) {
     vg.marginLeft(48),
     vg.style(FONT),
   );
+
+  grayUntoggled(element, column, selection);
+
+  return element;
 }
 
 /** First day of a 'yyyy-MM' month, as UTC midnight to match DuckDB DATE values. */
