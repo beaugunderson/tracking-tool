@@ -2,16 +2,16 @@ import { groupBy, range, sum, sumBy, uniq } from 'lodash';
 import { SCORE_DECLINED, type TransformedEncounter } from '../../../shared/transform';
 import { usernameToName } from '../usernames';
 
-/** The interventions that count toward the goal. */
-const GOAL_INTERVENTIONS = ['PHQ', 'GAD', 'Suicide/Homicide', 'Other Assessment'];
+/** The assessments that count toward the goal. */
+const GOAL_INTERVENTIONS = ['PHQ', 'GAD', 'MoCA', 'Suicide/Homicide', 'Other Assessment'];
 
 const GOAL_ENCOUNTER_TYPES = ['patient', 'community'];
 
 export interface GoalCounts {
-  /** Assessments completed in each month, January first. */
+  /** Patient encounters with at least one assessment, declined or not, in each month, January first. */
   months: number[];
   total: number;
-  /** PHQs and GADs the patient declined, which are not in `months` or `total`. */
+  /** PHQs, GADs and MoCAs the patient declined. */
   declined: number;
 }
 
@@ -24,17 +24,13 @@ const yearOf = (encounter: TransformedEncounter) => Number(encounter.encounterDa
 const monthOf = (encounter: TransformedEncounter) => Number(encounter.encounterDate.slice(5, 7));
 
 function declinedAssessments(encounter: TransformedEncounter) {
-  return [encounter.phqScoreLabel, encounter.gadScoreLabel].filter(
+  return [encounter.phqScoreLabel, encounter.gadScoreLabel, encounter.mocaScoreLabel].filter(
     (label) => label === SCORE_DECLINED,
   ).length;
 }
 
-function completedAssessments(encounter: TransformedEncounter) {
-  const checked = encounter.interventions.filter((intervention) =>
-    GOAL_INTERVENTIONS.includes(intervention),
-  ).length;
-
-  return checked - declinedAssessments(encounter);
+function hasAssessment(encounter: TransformedEncounter) {
+  return encounter.interventions.some((intervention) => GOAL_INTERVENTIONS.includes(intervention));
 }
 
 /** The years to choose from, newest first. */
@@ -47,8 +43,8 @@ export function goalYears(encounters: TransformedEncounter[], currentYear: numbe
 }
 
 /**
- * Assessments each social worker did on patient encounters in `year`. Everyone with a patient or
- * community encounter that year has a row, including those with no assessments.
+ * Patient encounters with an assessment that each social worker had in `year`. Everyone with a
+ * patient or community encounter that year has a row, including those with no assessments.
  */
 export function annualGoal(
   encounters: TransformedEncounter[],
@@ -64,11 +60,9 @@ export function annualGoal(
   const rows = Object.entries(bySocialWorker)
     .map(([socialWorker, theirs]): GoalRow => {
       const patient = theirs.filter((encounter) => encounter.encounterType === 'patient');
-      const months = range(1, 13).map((month) =>
-        sumBy(
-          patient.filter((encounter) => monthOf(encounter) === month),
-          completedAssessments,
-        ),
+      const assessed = patient.filter(hasAssessment);
+      const months = range(1, 13).map(
+        (month) => assessed.filter((encounter) => monthOf(encounter) === month).length,
       );
 
       return {
