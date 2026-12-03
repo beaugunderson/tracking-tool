@@ -144,7 +144,8 @@ interface ReportState {
   categoryOrders: CategoryOrders;
   /** Bumped whenever the table reloads or filters reset, which rebuilds every chart. */
   version: number;
-  windowWidth?: number;
+  /** The width the charts fill, measured when they're built. */
+  reportWidth?: number;
   /** What the month and weekday charts count. */
   timeMeasure: Measure;
   transplantOnly: boolean;
@@ -274,10 +275,17 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
   resize = () => {
     this.resetFilters();
     this.setState((state) => ({
-      windowWidth: window.innerWidth,
+      reportWidth: this.measureWidth(),
       version: state.version > 0 ? state.version + 1 : 0,
     }));
   };
+
+  root = React.createRef<HTMLDivElement>();
+
+  /** The report's content width; before the report has rendered, an estimate from the window. */
+  measureWidth() {
+    return this.root.current?.clientWidth ?? window.innerWidth - 100;
+  }
 
   /**
    * Clears every chart filter and returns the controls to their defaults, except Individual View
@@ -408,6 +416,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     this.setState((state) => ({
       categoryOrders: categoryOrders(rows),
       months,
+      reportWidth: this.measureWidth(),
       version: state.version + 1,
     }));
   }
@@ -442,7 +451,8 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
   /** Chart width for a row of `columns` charts. */
   width(columns: number) {
-    return ((this.state.windowWidth ?? 1200) - 100) / columns;
+    // whole pixels, so a row of floated charts never adds up to more than the report is wide
+    return Math.floor((this.state.reportWidth ?? 1200) / columns);
   }
 
   buildMonthChart = (vg: VgApi) => {
@@ -451,7 +461,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     const element = monthChart(vg, {
       key: 'month',
       filters: this.filters,
-      width: this.state.windowWidth ?? 1200,
+      width: this.width(1),
       height: 150,
       months: this.state.months,
       marginLeft: MONTH_MARGIN_LEFT,
@@ -590,7 +600,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     const isOtherReport = this.props.kind === ReportKind.OTHER;
 
     return (
-      <div className={hideSocialWorkers ? 'hide-social-workers' : ''}>
+      <div className={hideSocialWorkers ? 'hide-social-workers' : ''} ref={this.root}>
         <div className="button-row">
           <Button onClick={this.print}>Print</Button>
 
@@ -665,29 +675,27 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
               patients={!isOtherReport}
             />
 
-            <br />
+            <div className="report-controls">
+              <Button.Group className="time-measure" size="mini">
+                {/* Other encounters have no patients to count */}
+                {TIME_MEASURES.filter(([measure]) => !isOtherReport || measure !== 'patients').map(
+                  ([measure, name]) => (
+                    <Button
+                      active={measure === timeMeasure}
+                      key={measure}
+                      // eslint-disable-next-line react-perf/jsx-no-new-function-as-prop -- three buttons
+                      onClick={() => this.handleTimeMeasureChange(measure)}
+                    >
+                      {name}
+                    </Button>
+                  ),
+                )}
+              </Button.Group>
 
-            <button className="button-link reset" onClick={this.handleReset} type="button">
-              Reset filters
-            </button>
-
-            <br />
-
-            <Button.Group className="time-measure" size="mini">
-              {/* Other encounters have no patients to count */}
-              {TIME_MEASURES.filter(([measure]) => !isOtherReport || measure !== 'patients').map(
-                ([measure, name]) => (
-                  <Button
-                    active={measure === timeMeasure}
-                    key={measure}
-                    // eslint-disable-next-line react-perf/jsx-no-new-function-as-prop -- three buttons
-                    onClick={() => this.handleTimeMeasureChange(measure)}
-                  >
-                    {name}
-                  </Button>
-                ),
-              )}
-            </Button.Group>
+              <button className="button-link reset" onClick={this.handleReset} type="button">
+                Reset filters
+              </button>
+            </div>
 
             {this.renderChart(
               'encounter-date-chart',
