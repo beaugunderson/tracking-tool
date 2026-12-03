@@ -163,18 +163,58 @@ const VALID_ENCOUNTER_TYPES = new Set(['community', 'patient', 'other', 'staff']
 
 type MrnMapping = { [mrn: string]: string } | undefined;
 
+/**
+ * Parsed dates by their source string, shared across one batch of encounters: a report has a
+ * few thousand distinct encounter dates and one date of birth per patient, and date-fns parsing
+ * is most of the cost of a transform. Holds timestamps, so every encounter gets its own Date.
+ */
+export interface DateMemo {
+  encounterDates: Map<string, number>;
+  datesOfBirth: Map<string | undefined, { time: number; formatted: string } | null>;
+}
+
+export const createDateMemo = (): DateMemo => ({
+  encounterDates: new Map(),
+  datesOfBirth: new Map(),
+});
+
+function encounterDateTime(encounterDate: string, memo: DateMemo) {
+  let time = memo.encounterDates.get(encounterDate);
+  if (time === undefined) {
+    time = parse(encounterDate, DATE_FORMAT_DATABASE, new Date()).getTime();
+    memo.encounterDates.set(encounterDate, time);
+  }
+  return time;
+}
+
+function dateOfBirthTime(dateOfBirth: string | undefined, memo: DateMemo) {
+  let entry = memo.datesOfBirth.get(dateOfBirth);
+  if (entry === undefined) {
+    const parsed = parseDate(dateOfBirth);
+    entry = parsed ? { time: parsed.getTime(), formatted: formatDisplay(parsed) } : null;
+    memo.datesOfBirth.set(dateOfBirth, entry);
+  }
+  return entry;
+}
+
 export function transformEncounter(
   encounter: RawEncounter,
   providenceMapping: MrnMapping = undefined,
   swedishMapping: MrnMapping = undefined,
+  dateMemo: DateMemo = createDateMemo(),
 ): TransformedEncounter {
   let ageBucket: AgeBucket | undefined;
   let parsedDateOfBirth: Date | undefined;
+  let formattedDateOfBirth: string | undefined;
 
-  const parsedEncounterDate = parse(encounter.encounterDate, DATE_FORMAT_DATABASE, new Date());
+  const parsedEncounterDate = new Date(encounterDateTime(encounter.encounterDate, dateMemo));
 
   if (encounter.encounterType === 'patient') {
-    parsedDateOfBirth = parseDate(encounter.dateOfBirth) ?? undefined;
+    const dateOfBirth = dateOfBirthTime(encounter.dateOfBirth, dateMemo);
+    if (dateOfBirth) {
+      parsedDateOfBirth = new Date(dateOfBirth.time);
+      formattedDateOfBirth = dateOfBirth.formatted;
+    }
     ageBucket = parsedDateOfBirth
       ? bucketAge(ageInYears(parsedEncounterDate, parsedDateOfBirth))
       : null;
@@ -247,7 +287,7 @@ export function transformEncounter(
   // mrn/providenceMrn fields get overwritten with EXCLUDE_STRING_VALUE below).
   const result = { ...encounter } as unknown as TransformedEncounter;
   result.ageBucket = ageBucket;
-  result.formattedDateOfBirth = parsedDateOfBirth ? formatDisplay(parsedDateOfBirth) : undefined;
+  result.formattedDateOfBirth = formattedDateOfBirth;
   result.parsedDateOfBirth = parsedDateOfBirth;
   result.parsedEncounterDate = parsedEncounterDate;
   result.formattedEncounterType =
@@ -328,10 +368,15 @@ export function inferMrns(encounters: RawEncounter[]): [MrnMapping, MrnMapping] 
   return [providenceMapping, swedishMapping];
 }
 
+/**
+ * Transforms the encounters of `encounterTypes` (every type when omitted). MRN inference reads
+ * all the patient encounters it is given either way.
+ */
 export function transformEncounters(
   encounters: RawEncounter[],
   mapMrns = true,
   log?: (message: string) => void,
+  encounterTypes?: readonly string[],
 ): TransformedEncounter[] {
   const t0 = performance.now();
 
@@ -347,14 +392,17 @@ export function transformEncounters(
 
   const t1 = performance.now();
 
-  const filtered = encounters.filter((encounter) =>
-    VALID_ENCOUNTER_TYPES.has(encounter.encounterType),
+  const types = encounterTypes ? new Set(encounterTypes) : VALID_ENCOUNTER_TYPES;
+  const filtered = encounters.filter(
+    (encounter) =>
+      VALID_ENCOUNTER_TYPES.has(encounter.encounterType) && types.has(encounter.encounterType),
   );
 
   const t2 = performance.now();
 
+  const dateMemo = createDateMemo();
   const result = filtered.map((encounter) =>
-    transformEncounter(encounter, providenceMapping, swedishMapping),
+    transformEncounter(encounter, providenceMapping, swedishMapping, dateMemo),
   );
 
   const t3 = performance.now();

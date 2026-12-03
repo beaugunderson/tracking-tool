@@ -248,6 +248,22 @@ function readNedbFileDirect<T extends { _id?: string }>(filename: string): T[] {
 
 /** Apply data migrations in memory (no NeDB queries needed). Idempotent. */
 export function applyMigrationsInMemory(encounters: RawEncounter[]): RawEncounter[] {
+  const now = new Date();
+  // A patient's encounters repeat one date of birth, and parsing it is most of the cost here
+  const correctedDatesOfBirth = new Map<string | undefined, string | null>();
+  const correctDateOfBirth = (raw: string | undefined) => {
+    let corrected = correctedDatesOfBirth.get(raw);
+    if (corrected === undefined) {
+      const dateOfBirth = parseDate(raw);
+      corrected =
+        dateOfBirth && isAfter(dateOfBirth, now)
+          ? formatDatabase(subYears(dateOfBirth, 100))
+          : null;
+      correctedDatesOfBirth.set(raw, corrected);
+    }
+    return corrected;
+  };
+
   return encounters.map((encounter) => {
     let result = encounter;
 
@@ -257,9 +273,9 @@ export function applyMigrationsInMemory(encounters: RawEncounter[]): RawEncounte
         result = { ...result, goalsOfCare };
       }
 
-      const dateOfBirth = parseDate(result.dateOfBirth);
-      if (dateOfBirth && isAfter(dateOfBirth, new Date())) {
-        result = { ...result, dateOfBirth: formatDatabase(subYears(dateOfBirth, 100)) };
+      const dateOfBirth = correctDateOfBirth(result.dateOfBirth);
+      if (dateOfBirth) {
+        result = { ...result, dateOfBirth };
       }
     }
 
@@ -284,12 +300,15 @@ export async function transform({
   rootPath,
   mapMrns = true,
   fixMrns = true,
+  encounterTypes,
   onProgress,
   cacheStore,
 }: {
   rootPath: string;
   mapMrns?: boolean;
   fixMrns?: boolean;
+  /** The encounter types to transform and return; every type when omitted. */
+  encounterTypes?: string[];
   onProgress?: ProgressCallback;
   cacheStore?: EncounterCacheStore;
 }) {
@@ -449,7 +468,12 @@ export async function transform({
     `transform: fixes=${Math.round(tFixes - t0)}ms (${fixesByUniqueId?.size ?? 0} indexed), glob=${Math.round(tGlob - tFixes)}ms (${total} files), stat=${Math.round(tStat - tGlob)}ms (${changed} changed), copy=${Math.round(tCopy - tStat)}ms, read=${Math.round(tRead - tCopy)}ms, parse+migrate=${Math.round(tParse - tRead)}ms (${allEncounters.length} encounters)`,
   );
 
-  const transformed = transformEncounters(allEncounters, mapMrns, (msg) => log.debug(msg));
+  const transformed = transformEncounters(
+    allEncounters,
+    mapMrns,
+    (msg) => log.debug(msg),
+    encounterTypes,
+  );
   const tTransform = performance.now();
 
   log.debug(

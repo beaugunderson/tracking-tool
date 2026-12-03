@@ -10,6 +10,8 @@ export async function transform(
   mapMrns = true,
   fixMrns = true,
   onProgress?: (progress: ReportProgress) => void,
+  /** The encounter types to load; every type when omitted. */
+  encounterTypes?: string[],
 ): Promise<TransformedEncounter[]> {
   let cleanup: (() => void) | undefined;
   if (onProgress) {
@@ -20,6 +22,7 @@ export async function transform(
     const json = (await window.trackingTool.reportTransform({
       mapMrns,
       fixMrns,
+      encounterTypes,
     })) as string;
     const tIpc1 = performance.now();
 

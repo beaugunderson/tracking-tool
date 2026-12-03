@@ -188,7 +188,7 @@ ipcMain.handle('fixes:getAll', async () => {
 
 ipcMain.handle(
   'reporting:transform',
-  async (event, options: { mapMrns?: boolean; fixMrns?: boolean }) => {
+  async (event, options: { mapMrns?: boolean; fixMrns?: boolean; encounterTypes?: string[] }) => {
     const rootPath = store.get('root-path') as string;
     const result = await reportingService.transform({
       ...options,
