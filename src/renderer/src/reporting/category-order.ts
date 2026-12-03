@@ -4,6 +4,9 @@ import type { Measure } from './mosaic-charts';
 /** Each column's categories, largest first by each measure. */
 export type CategoryOrders = Partial<Record<keyof EncounterRow, Record<Measure, string[]>>>;
 
+// Columns no chart draws as categories; mrn alone has a category per patient
+const NOT_CATEGORIES = new Set<keyof EncounterRow>(['mrn', 'encounter_date', 'minutes', 'hours']);
+
 interface Tally {
   encounters: number;
   hours: number;
@@ -21,6 +24,10 @@ export function categoryOrders(rows: EncounterRow[]): CategoryOrders {
 
   for (const row of rows) {
     for (const [column, value] of Object.entries(row) as [keyof EncounterRow, unknown][]) {
+      if (NOT_CATEGORIES.has(column)) {
+        continue;
+      }
+
       let columnTallies = tallies.get(column);
 
       if (!columnTallies) {

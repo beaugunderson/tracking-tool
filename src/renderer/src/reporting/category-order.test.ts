@@ -41,6 +41,14 @@ it('orders categories largest first by each measure', () => {
   });
 });
 
+it('leaves out columns that are not categories', () => {
+  const orders = categoryOrders([row('1', { location: 'Ballard', mrn: '1001' })]);
+
+  for (const column of ['mrn', 'encounter_date', 'minutes', 'hours'] as const) {
+    expect(orders[column]).toBeUndefined();
+  }
+});
+
 it("counts each value of a list column, once per encounter's list", () => {
   const orders = categoryOrders([
     row('1', { food: true, transportation: true }),

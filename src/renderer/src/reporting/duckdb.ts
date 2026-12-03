@@ -50,9 +50,17 @@ export function loadEncounterRows(rows: EncounterRow[]): Promise<void> {
     const db = await database();
     const coordinator = await reportCoordinator();
 
-    await db.registerFileText(ROWS_FILE, JSON.stringify(rows));
+    const t0 = performance.now();
+    const json = JSON.stringify(rows);
+    const t1 = performance.now();
+    await db.registerFileText(ROWS_FILE, json);
+    const t2 = performance.now();
     await replaceEncounterTable(coordinator, ROWS_FILE);
+    const t3 = performance.now();
     await db.dropFile(ROWS_FILE);
+    window.trackingTool.logDebug(
+      `duckdb: JSON.stringify=${Math.round(t1 - t0)}ms, register=${Math.round(t2 - t1)}ms, create=${Math.round(t3 - t2)}ms (${rows.length} rows)`,
+    );
 
     // A chart built from the previous load can still query while the table is replaced, and
     // its cached result would answer the same SQL after the reload. Queries run in order, so
