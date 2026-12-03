@@ -690,6 +690,16 @@ export class LinkMrnReport extends React.Component<LinkMrnReportProps, LinkMrnRe
     }
 
     const inEffect = fixesInEffect(fixes);
+    // a fix doesn't record the name; it's on the encounter the fix applies to
+    const patientNames = new Map(
+      (this.state.encounters ?? []).map((encounter) => [
+        encounter.uniqueId,
+        encounter.patientName,
+      ]),
+    );
+    const { obfuscated } = this.state;
+    const hide = (value: string, obfuscate: (value: string) => string) =>
+      obfuscated && value ? obfuscate(value) : value;
 
     return (
       <>
@@ -715,6 +725,7 @@ export class LinkMrnReport extends React.Component<LinkMrnReportProps, LinkMrnRe
             <Table.Row>
               <Table.HeaderCell>Created At</Table.HeaderCell>
               <Table.HeaderCell>Unique ID</Table.HeaderCell>
+              <Table.HeaderCell>Patient Name</Table.HeaderCell>
               <Table.HeaderCell>Date of Birth</Table.HeaderCell>
               <Table.HeaderCell>Providence MRN</Table.HeaderCell>
               <Table.HeaderCell>Swedish MRN</Table.HeaderCell>
@@ -730,15 +741,21 @@ export class LinkMrnReport extends React.Component<LinkMrnReportProps, LinkMrnRe
                   <Table.Cell>{formatDisplay(new Date(fix.createdAt))}</Table.Cell>
                   <Table.Cell>{fix.uniqueId}</Table.Cell>
                   <Table.Cell>
-                    {fix.dateOfBirth
-                      ? (() => {
-                          const d = parseDate(fix.dateOfBirth);
-                          return d ? formatDisplay(d) : '';
-                        })()
-                      : ''}
+                    {hide(patientNames.get(fix.uniqueId) ?? '', obfuscateString)}
                   </Table.Cell>
-                  <Table.Cell>{fix.providenceMrn}</Table.Cell>
-                  <Table.Cell>{fix.mrn}</Table.Cell>
+                  <Table.Cell>
+                    {hide(
+                      fix.dateOfBirth
+                        ? (() => {
+                            const d = parseDate(fix.dateOfBirth);
+                            return d ? formatDisplay(d) : '';
+                          })()
+                        : '',
+                      obfuscateDate,
+                    )}
+                  </Table.Cell>
+                  <Table.Cell>{hide(fix.providenceMrn ?? '', obfuscateNumber)}</Table.Cell>
+                  <Table.Cell>{hide(fix.mrn ?? '', obfuscateNumber)}</Table.Cell>
                   <Table.Cell>
                     {inEffect.has(fix._id) ? 'Yes' : 'No, a newer fix replaced it'}
                   </Table.Cell>

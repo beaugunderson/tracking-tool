@@ -1,4 +1,48 @@
-import { constructPendingMatchGroups, fixesInEffect } from './LinkMrnReport';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { constructPendingMatchGroups, fixesInEffect, LinkMrnReport } from './LinkMrnReport';
+import { projectEncounter } from '../../../shared/report-fields';
+import { transformEncounter } from '../../../shared/transform';
+import { vi } from 'vitest';
+
+/** The input of a Semantic checkbox or radio, which takes the clicks its label doesn't. */
+const checkboxInput = (label: string) =>
+  screen.getByText(label).closest('.checkbox')!.querySelector('input')!;
+
+it("names each fix's patient in the Show Fixes view, hidden when results are obfuscated", async () => {
+  const encounter = transformEncounter({
+    _id: 'e1',
+    username: 'alice',
+    encounterDate: '2026-11-18',
+    encounterType: 'patient',
+    timeSpent: '30',
+    patientName: 'Example, Pat',
+    providenceMrn: '60000000001',
+  });
+  vi.mocked(window.trackingTool.reportTransform).mockResolvedValue(
+    JSON.stringify([projectEncounter(encounter)]),
+  );
+  vi.mocked(window.trackingTool.fixesGetAll).mockResolvedValue([
+    { _id: 'f1', uniqueId: 'alice-e1', createdAt: new Date(2026, 10, 19), providenceMrn: '6001' },
+    { _id: 'f2', uniqueId: 'bob-gone', createdAt: new Date(2026, 10, 20), providenceMrn: '6002' },
+  ]);
+
+  await act(async () => {
+    render(<LinkMrnReport />);
+  });
+  await act(async () => {
+    fireEvent.click(checkboxInput('Show Fixes'));
+  });
+
+  const rowFor = (mrn: string) => screen.getByText(mrn).closest('tr')!;
+  expect(screen.getByText('Patient Name')).toBeInTheDocument();
+  expect(rowFor('6001')).toHaveTextContent('Example, Pat');
+
+  await act(async () => {
+    fireEvent.click(checkboxInput('Obfuscate results'));
+  });
+
+  expect(screen.queryByText('Example, Pat')).not.toBeInTheDocument();
+});
 
 it("marks each encounter's newest fix as the one in effect", () => {
   const fixes = [
