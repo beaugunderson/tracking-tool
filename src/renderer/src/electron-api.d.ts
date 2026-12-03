@@ -53,7 +53,11 @@ interface TrackingToolAPI {
   fixesRemove(id: string): Promise<number>;
 
   // Reporting
-  reportTransform(options: { mapMrns?: boolean; fixMrns?: boolean }): Promise<string>;
+  reportTransform(options: {
+    mapMrns?: boolean;
+    fixMrns?: boolean;
+    encounterTypes?: string[];
+  }): Promise<string>;
   onReportProgress(
     callback: (progress: { phase: string; current: number; total: number }) => void,
   ): () => void;

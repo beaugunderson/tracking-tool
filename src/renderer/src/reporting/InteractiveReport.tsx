@@ -368,8 +368,11 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
     this.setState({ loadStartTime: Date.now() });
     try {
-      const encounters = await transform(true, true, (loadProgress) =>
-        this.setState({ loadProgress }),
+      const encounters = await transform(
+        true,
+        true,
+        (loadProgress) => this.setState({ loadProgress }),
+        REPORT_ENCOUNTER_TYPES[this.props.kind],
       );
       log.debug(`InteractiveReport: loaded ${encounters.length} encounters`);
       // componentDidUpdate loads the charts once the encounters and dates are in state

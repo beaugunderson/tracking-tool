@@ -666,4 +666,43 @@ describe('transformEncounters', () => {
     const second = result.find((e) => e._id === '2');
     expect(second.providenceMrn).toBe(EXCLUDE_STRING_VALUE);
   });
+
+  it('returns only the asked-for encounter types', () => {
+    const encounters = [
+      makeEncounter({ encounterType: 'patient', _id: '1' }),
+      makeEncounter({ encounterType: 'staff', _id: '2' }),
+      makeEncounter({ encounterType: 'other', _id: '3' }),
+    ];
+    const result = transformEncounters(encounters, false, undefined, ['other', 'staff']);
+    expect(result.map((e) => e._id)).toEqual(['2', '3']);
+  });
+
+  it('gives encounters with the same dates equal but separate Date objects', () => {
+    const shared = { encounterDate: '2024-03-05', dateOfBirth: '01/02/1960' };
+    const [first, second] = transformEncounters(
+      [makeEncounter({ ...shared, _id: '1' }), makeEncounter({ ...shared, _id: '2' })],
+      false,
+    );
+
+    expect(second.parsedEncounterDate).toEqual(first.parsedEncounterDate);
+    expect(second.parsedEncounterDate).not.toBe(first.parsedEncounterDate);
+    expect(second.parsedDateOfBirth).toEqual(first.parsedDateOfBirth);
+    expect(second.parsedDateOfBirth).not.toBe(first.parsedDateOfBirth);
+    expect(second.formattedDateOfBirth).toBe('01/02/1960');
+    expect(second.ageBucket).toBe('40 to 64 years');
+  });
+
+  it('leaves dates of birth it cannot parse empty for every encounter that has them', () => {
+    const [first, second] = transformEncounters(
+      [
+        makeEncounter({ dateOfBirth: 'not a date', _id: '1' }),
+        makeEncounter({ dateOfBirth: 'not a date', _id: '2' }),
+      ],
+      false,
+    );
+
+    expect(first.parsedDateOfBirth).toBeUndefined();
+    expect(second.parsedDateOfBirth).toBeUndefined();
+    expect(second.ageBucket).toBeNull();
+  });
 });

@@ -346,6 +346,25 @@ describe('migration 0b0ac661 (Goals of Care)', () => {
     expect(result.goalsOfCare).toBe(true);
   });
 
+  it('corrects every encounter that shares a future date of birth (in memory)', () => {
+    const encounter = (dateOfBirth: string) => ({
+      encounterType: 'patient' as const,
+      encounterDate: '2024-05-01',
+      timeSpent: '30',
+      dateOfBirth,
+    });
+    const results = applyMigrationsInMemory([
+      encounter('2095-03-04'),
+      encounter('1950-01-02'),
+      encounter('2095-03-04'),
+    ]);
+    expect(results.map((result) => result.dateOfBirth)).toEqual([
+      '1995-03-04',
+      '1950-01-02',
+      '1995-03-04',
+    ]);
+  });
+
   it('derives goalsOfCare from the legacy fields (in memory)', () => {
     const [fromLegacy, none] = applyMigrationsInMemory([
       {
