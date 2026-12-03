@@ -171,6 +171,22 @@ async function getEncounterFiles(rootPath: string): Promise<string[]> {
   return glob(pattern);
 }
 
+/**
+ * Identifies the data a report load reads: every encounters file and the fixes file, by
+ * modification time and size. Equal versions mean a report window can reuse what it loaded.
+ */
+export async function encounterDataVersion(rootPath: string): Promise<string> {
+  const files = [...(await getEncounterFiles(rootPath))].sort();
+  files.push(path.join(rootPath, 'fixes', 'fixes.json'));
+  const stats = await Promise.all(
+    files.map(async (file) => {
+      const stat = await fs.promises.stat(file).catch(() => undefined);
+      return `${file}:${stat?.mtimeMs ?? '-'}:${stat?.size ?? '-'}`;
+    }),
+  );
+  return stats.join('\n');
+}
+
 export async function getFixes(filename: string): Promise<Fix[]> {
   log.debug(`getFixes: "${filename}"`);
   if (!fs.existsSync(filename)) return [];
@@ -249,20 +265,6 @@ function readNedbFileDirect<T extends { _id?: string }>(filename: string): T[] {
 /** Apply data migrations in memory (no NeDB queries needed). Idempotent. */
 export function applyMigrationsInMemory(encounters: RawEncounter[]): RawEncounter[] {
   const now = new Date();
-  // A patient's encounters repeat one date of birth, and parsing it is most of the cost here
-  const correctedDatesOfBirth = new Map<string | undefined, string | null>();
-  const correctDateOfBirth = (raw: string | undefined) => {
-    let corrected = correctedDatesOfBirth.get(raw);
-    if (corrected === undefined) {
-      const dateOfBirth = parseDate(raw);
-      corrected =
-        dateOfBirth && isAfter(dateOfBirth, now)
-          ? formatDatabase(subYears(dateOfBirth, 100))
-          : null;
-      correctedDatesOfBirth.set(raw, corrected);
-    }
-    return corrected;
-  };
 
   return encounters.map((encounter) => {
     let result = encounter;
@@ -273,9 +275,9 @@ export function applyMigrationsInMemory(encounters: RawEncounter[]): RawEncounte
         result = { ...result, goalsOfCare };
       }
 
-      const dateOfBirth = correctDateOfBirth(result.dateOfBirth);
-      if (dateOfBirth) {
-        result = { ...result, dateOfBirth };
+      const dateOfBirth = parseDate(result.dateOfBirth);
+      if (dateOfBirth && isAfter(dateOfBirth, now)) {
+        result = { ...result, dateOfBirth: formatDatabase(subYears(dateOfBirth, 100)) };
       }
     }
 

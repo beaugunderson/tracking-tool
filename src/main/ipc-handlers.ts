@@ -188,8 +188,20 @@ ipcMain.handle('fixes:getAll', async () => {
 
 ipcMain.handle(
   'reporting:transform',
-  async (event, options: { mapMrns?: boolean; fixMrns?: boolean; encounterTypes?: string[] }) => {
+  async (
+    event,
+    {
+      knownVersion,
+      ...options
+    }: { mapMrns?: boolean; fixMrns?: boolean; encounterTypes?: string[]; knownVersion?: string },
+  ) => {
     const rootPath = store.get('root-path') as string;
+    // Read before the load, so a file that changes during it makes the next load read again
+    const version = await reportingService.encounterDataVersion(rootPath);
+    if (version === knownVersion) {
+      return { version };
+    }
+
     const result = await reportingService.transform({
       ...options,
       rootPath,
@@ -208,7 +220,7 @@ ipcMain.handle(
     log.debug(
       `reporting:transform: project=${Math.round(t1 - t0)}ms, JSON.stringify=${Math.round(t2 - t1)}ms (${(json.length / 1024 / 1024).toFixed(1)}MB, ${result.length} encounters)`,
     );
-    return json;
+    return { version, json };
   },
 );
 

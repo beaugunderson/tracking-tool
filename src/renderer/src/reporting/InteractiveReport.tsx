@@ -409,6 +409,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       return;
     }
 
+    const t0 = performance.now();
     const filteredEncounters = reportEncounters(encounters, {
       dateFrom,
       dateTo,
@@ -429,15 +430,22 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       }),
     );
 
+    const tRows = performance.now();
     await loadEncounterRows(rows);
+    const tLoad = performance.now();
 
     const monthKeys = rows.map((row) => row.month as string).sort();
     const months =
       monthKeys.length > 0 ? monthRange(monthKeys[0], monthKeys[monthKeys.length - 1]) : [];
+    const orders = categoryOrders(rows);
+
+    log.debug(
+      `InteractiveReport: filter+rows=${Math.round(tRows - t0)}ms, duckdb=${Math.round(tLoad - tRows)}ms, months+orders=${Math.round(performance.now() - tLoad)}ms (${rows.length} rows)`,
+    );
 
     this.resetFilters();
     this.setState((state) => ({
-      categoryOrders: categoryOrders(rows),
+      categoryOrders: orders,
       months,
       reportWidth: this.measureWidth(),
       version: state.version + 1,

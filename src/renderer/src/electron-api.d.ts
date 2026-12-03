@@ -53,11 +53,13 @@ interface TrackingToolAPI {
   fixesRemove(id: string): Promise<number>;
 
   // Reporting
+  /** `json` is left out when the data's version equals `knownVersion`. */
   reportTransform(options: {
     mapMrns?: boolean;
     fixMrns?: boolean;
     encounterTypes?: string[];
-  }): Promise<string>;
+    knownVersion?: string;
+  }): Promise<{ version: string; json?: string }>;
   onReportProgress(
     callback: (progress: { phase: string; current: number; total: number }) => void,
   ): () => void;

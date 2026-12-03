@@ -159,6 +159,9 @@ export function scorePhq(scoreString: string) {
 }
 
 const TYPES_WITH_INTERVENTIONS = new Set(['patient', 'community']);
+const INTERVENTION_POSITIONS = new Map(
+  INTERVENTION_FIELDS.map((intervention, position) => [intervention.fieldName, position]),
+);
 const VALID_ENCOUNTER_TYPES = new Set(['community', 'patient', 'other', 'staff']);
 
 type MrnMapping = { [mrn: string]: string } | undefined;
@@ -273,14 +276,19 @@ export function transformEncounter(
     swedishMrn = providenceMapping[providenceMrn];
   }
 
-  const interventions: string[] = [];
+  let interventions: string[] = [];
 
   if (TYPES_WITH_INTERVENTIONS.has(encounter.encounterType)) {
-    for (const intervention of INTERVENTION_FIELDS) {
-      if (encounter[intervention.fieldName]) {
-        interventions.push(intervention.name);
+    // An encounter holds a few dozen fields, so walking them is faster than looking up every
+    // intervention on it; positions keep INTERVENTION_FIELDS' order
+    const positions: number[] = [];
+    for (const key of Object.keys(encounter)) {
+      const position = INTERVENTION_POSITIONS.get(key);
+      if (position !== undefined && encounter[key]) {
+        positions.push(position);
       }
     }
+    interventions = positions.sort((a, b) => a - b).map((i) => INTERVENTION_FIELDS[i].name);
   }
 
   // Shallow-clone to avoid corrupting NeDB's in-memory cache (the original

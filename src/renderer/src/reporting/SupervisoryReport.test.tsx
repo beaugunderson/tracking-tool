@@ -20,9 +20,10 @@ function encounter(username: string, n: number, overrides: Partial<RawEncounter>
 
 async function renderReport(encounters: ReturnType<typeof encounter>[]) {
   // only the fields the main process sends to reports
-  vi.mocked(window.trackingTool.reportTransform).mockResolvedValue(
-    JSON.stringify(encounters.map(projectEncounter)),
-  );
+  vi.mocked(window.trackingTool.reportTransform).mockResolvedValue({
+    version: 'test',
+    json: JSON.stringify(encounters.map(projectEncounter)),
+  });
 
   await act(async () => {
     render(<SupervisoryReport />);

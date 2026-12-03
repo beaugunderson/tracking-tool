@@ -677,6 +677,15 @@ describe('transformEncounters', () => {
     expect(result.map((e) => e._id)).toEqual(['2', '3']);
   });
 
+  it("lists interventions in the form's order, whatever order the encounter holds them in", () => {
+    const [result] = transformEncounters(
+      [makeEncounter({ statefederalIncome: true, food: true, suicidehomicide: true, _id: '1' })],
+      false,
+    );
+
+    expect(result.interventions).toEqual(['Suicide/Homicide', 'Food', 'State/Federal Income']);
+  });
+
   it('gives encounters with the same dates equal but separate Date objects', () => {
     const shared = { encounterDate: '2024-03-05', dateOfBirth: '01/02/1960' };
     const [first, second] = transformEncounters(
