@@ -48,12 +48,13 @@ div.mosaic-chart {
   pointer-events: none;
 }
 
-.mosaic-chart svg rect {
-  cursor: pointer;
+/* clicking and shift-clicking bars would otherwise select the chart's text */
+.mosaic-chart {
+  user-select: none;
 }
 
-#intervention-techniques-chart svg rect {
-  cursor: default;
+.mosaic-chart svg rect {
+  cursor: pointer;
 }
 
 .chart-hover-readout {
