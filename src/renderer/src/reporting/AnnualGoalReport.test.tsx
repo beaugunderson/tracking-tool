@@ -40,20 +40,20 @@ it('opens on the current year and switches to another', async () => {
 
   const zeros = (count: number) => Array.from({ length: count }, () => '0');
 
-  expect(rowText('Caryn Stewart')).toEqual(['Caryn Stewart', '2', ...zeros(11), '2', '1']);
+  expect(rowText('Caryn Stewart')).toEqual(['Caryn Stewart', '1', ...zeros(11), '1', '1']);
   expect(screen.queryByText('Rebekah Wyse')).not.toBeInTheDocument();
 
   await act(async () => {
     fireEvent.click(screen.getByRole('option', { name: String(YEAR - 1) }));
   });
 
-  expect(rowText('Rebekah Wyse')).toEqual(['Rebekah Wyse', '0', '3', ...zeros(10), '3', '0']);
+  expect(rowText('Rebekah Wyse')).toEqual(['Rebekah Wyse', '0', '1', ...zeros(10), '1', '0']);
   expect(rowText('All social workers')).toEqual([
     'All social workers',
     '0',
-    '3',
+    '1',
     ...zeros(10),
-    '3',
+    '1',
     '0',
   ]);
   expect(screen.queryByText('Caryn Stewart')).not.toBeInTheDocument();

@@ -17,39 +17,41 @@ function months(counts: Record<number, number> = {}) {
   return Array.from({ length: 12 }, (_, i) => counts[i + 1] ?? 0);
 }
 
-it('counts each assessment in the month it was done, and totals the rows and columns', () => {
+it('counts each encounter with an assessment in the month it was done, and totals the rows and columns', () => {
   const goal = annualGoal(
     [
       encounter({ phq: true, phqScore: '12', gad: true, gadScore: '3' }),
       encounter({ encounterDate: '2026-12-31', suicidehomicide: true, otherAssessment: true }),
       encounter({ username: 'birdre1', encounterDate: '2026-01-01', otherAssessment: true }),
       encounter({ username: 'birdre1', moca: true, mocaScore: '28', food: true }),
+      encounter({ username: 'birdre1', food: true }),
     ],
     2026,
   );
 
   expect(goal).toEqual({
     rows: [
-      { socialWorker: 'Caryn Stewart', months: months({ 3: 2, 12: 2 }), total: 4, declined: 0 },
-      { socialWorker: 'Rebekah Wyse', months: months({ 1: 1 }), total: 1, declined: 0 },
+      { socialWorker: 'Caryn Stewart', months: months({ 3: 1, 12: 1 }), total: 2, declined: 0 },
+      { socialWorker: 'Rebekah Wyse', months: months({ 1: 1, 3: 1 }), total: 2, declined: 0 },
     ],
-    totals: { months: months({ 1: 1, 3: 2, 12: 2 }), total: 5, declined: 0 },
+    totals: { months: months({ 1: 1, 3: 2, 12: 1 }), total: 4, declined: 0 },
   });
 });
 
-it('counts declined PHQs and GADs separately', () => {
+it('counts encounters whose assessments were declined, and the declined assessments separately', () => {
   const { rows, totals } = annualGoal(
     [
       encounter({ phq: true, phqScore: 'n/a', gad: true, gadScore: '3' }),
       encounter({ phq: true, phqScore: 'N/A', gad: true, gadScore: 'n/a' }),
+      encounter({ moca: true, mocaScore: 'n/a' }),
     ],
     2026,
   );
 
   expect(rows).toEqual([
-    { socialWorker: 'Caryn Stewart', months: months({ 3: 1 }), total: 1, declined: 3 },
+    { socialWorker: 'Caryn Stewart', months: months({ 3: 3 }), total: 3, declined: 4 },
   ]);
-  expect(totals.declined).toBe(3);
+  expect(totals.declined).toBe(4);
 });
 
 it('counts patient encounters only', () => {

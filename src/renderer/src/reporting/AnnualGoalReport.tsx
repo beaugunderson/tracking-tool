@@ -39,7 +39,7 @@ function countCells(
   );
 }
 
-/** Completed assessments per social worker per month, one year at a time. */
+/** Patient encounters with assessments per social worker per month, one year at a time. */
 export function AnnualGoalReport() {
   const [currentYear] = useState(() => new Date().getFullYear());
   const [encounters, setEncounters] = useState<TransformedEncounter[] | null>(null);
@@ -76,11 +76,11 @@ export function AnnualGoalReport() {
       <Dropdown onChange={handleYearChange} options={yearOptions} selection value={year} />
 
       <p>
-        Completed PHQ, GAD, Suicide/Homicide and Other Assessment on patient encounters. Declined
-        PHQs and GADs are counted only in the Declined column.
+        Patient encounters with a PHQ, GAD, MoCA, Suicide/Homicide or Other Assessment, whether or
+        not the patient declined it. Declined counts the PHQs, GADs and MoCAs patients declined.
       </p>
 
-      <Table compact>
+      <Table compact striped>
         <Table.Header>
           <Table.Row>
             <Table.HeaderCell>Social Worker</Table.HeaderCell>
