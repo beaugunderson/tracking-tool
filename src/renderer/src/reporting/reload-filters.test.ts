@@ -1,6 +1,8 @@
 import { clausePoint, MosaicClient, Selection } from '@uwdata/mosaic-core';
 import { count, Query } from '@uwdata/vgplot';
-import { encounterCoordinator } from './duckdb-node';
+import { encounterCoordinator, startDatabase } from './duckdb-node';
+
+beforeAll(startDatabase);
 import { encounterRow } from './encounter-table';
 import { transformEncounter } from '../../../shared/transform';
 

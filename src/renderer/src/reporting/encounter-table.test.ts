@@ -6,7 +6,9 @@ import {
   patientView,
   type ProviderColumn,
 } from './encounter-table';
-import { encounterDatabase } from './duckdb-node';
+import { encounterDatabase, startDatabase } from './duckdb-node';
+
+beforeAll(startDatabase);
 import { MENTAL_HEALTH_INTERVENTION_NAMES } from '../patient-interventions';
 import { OTHER_ENCOUNTER_OPTIONS } from '../forms/OtherEncounterForm';
 import { type RawEncounter, transformEncounter } from '../../../shared/transform';

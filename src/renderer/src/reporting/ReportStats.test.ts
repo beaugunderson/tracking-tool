@@ -1,4 +1,6 @@
-import { encounterDatabase } from './duckdb-node';
+import { encounterDatabase, startDatabase } from './duckdb-node';
+
+beforeAll(startDatabase);
 import { encounterRow } from './encounter-table';
 import { totalsQuery } from './ReportStats';
 import { transformEncounter } from '../../../shared/transform';
