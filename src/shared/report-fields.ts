@@ -5,6 +5,8 @@ import type { TransformedEncounter } from './transform';
 export const REPORTED_INTERVENTIONS: readonly [keyof TransformedEncounter & string, string][] = [
   ['adultProtection', 'APS'],
   ['behavioralSafetyPlan', 'Behavioral/Safety Plan'],
+  ['behavioralAgreement', 'Behavioral Agreement'],
+  ['safetyPlanning', 'Safety Planning'],
   ['childProtection', 'CPS'],
   ['mandmMortalityAndMorbidity', 'M&M'],
   ['psychotherapy', 'Psychotherapy'],

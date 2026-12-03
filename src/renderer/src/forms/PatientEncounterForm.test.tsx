@@ -185,3 +185,21 @@ it('starts unchecked for a patient whose encounters have no psychosocial fields'
   expect(checkbox()).not.toBeChecked();
   expect(dateInput()).toBeNull();
 });
+
+const interventionInput = (fieldName: string) =>
+  document.querySelector<HTMLInputElement>(`input[name="${fieldName}"]`);
+
+it('offers Behavioral Agreement and Safety Planning in place of Behavioral, Safety Plan', async () => {
+  await renderForm();
+
+  expect(interventionInput('behavioralAgreement')).not.toBeNull();
+  expect(interventionInput('safetyPlanning')).not.toBeNull();
+  expect(interventionInput('behavioralSafetyPlan')).toBeNull();
+});
+
+it('still shows Behavioral, Safety Plan on an entry saved with it', async () => {
+  await renderForm(savedEncounter({ behavioralSafetyPlan: true }));
+
+  expect(interventionInput('behavioralSafetyPlan')).toBeChecked();
+  expect(screen.getByText('Behavioral, Safety Plan')).toBeInTheDocument();
+});

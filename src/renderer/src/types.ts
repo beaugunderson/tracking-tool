@@ -20,4 +20,10 @@ export type Intervention = {
   scored?: boolean;
 
   editableBy?: string[];
+
+  /**
+   * Not offered on new entries: shown only on an entry saved with it checked, so old entries and
+   * reports keep their data under its name.
+   */
+  retired?: boolean;
 };

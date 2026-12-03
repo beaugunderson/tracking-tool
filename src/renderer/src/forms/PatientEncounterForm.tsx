@@ -644,44 +644,49 @@ function UnwrappedPatientEncounterForm({
             <Form.Group grouped key={`${i}-${j}`}>
               <label>{group.label}</label>
 
-              {group.interventions.map((intervention: Intervention) => {
-                const disabled = intervention.editableBy
-                  ? !intervention.editableBy.includes(username)
-                  : false;
+              {group.interventions
+                .filter(
+                  (intervention: Intervention) =>
+                    !intervention.retired || formik.initialValues[intervention.fieldName],
+                )
+                .map((intervention: Intervention) => {
+                  const disabled = intervention.editableBy
+                    ? !intervention.editableBy.includes(username)
+                    : false;
 
-                return intervention.scored ? (
-                  <ScoredInterventionField
-                    checked={values[intervention.fieldName]}
-                    disabled={disabled}
-                    fieldName={intervention.fieldName}
-                    key={intervention.fieldName}
-                    name={intervention.name}
-                    onBlur={handleBlur}
-                    onChange={handleChange}
-                    scoreError={
-                      !!(
-                        touched[`${intervention.fieldName}Score`] &&
-                        errors[`${intervention.fieldName}Score`]
-                      )
-                    }
-                    scoreValue={values[`${intervention.fieldName}Score`]}
-                  />
-                ) : (
-                  <InterventionField
-                    activeInfoButton={activeInfoButton}
-                    checked={values[intervention.fieldName]}
-                    description={intervention.description}
-                    disabled={disabled}
-                    fieldName={intervention.fieldName}
-                    key={intervention.fieldName}
-                    name={intervention.name}
-                    onBlur={handleBlur}
-                    onChange={handleChange}
-                    onMouseEnter={handleInterventionOnMouseEnter}
-                    onMouseLeave={handleInterventionOnMouseLeave}
-                  />
-                );
-              })}
+                  return intervention.scored ? (
+                    <ScoredInterventionField
+                      checked={values[intervention.fieldName]}
+                      disabled={disabled}
+                      fieldName={intervention.fieldName}
+                      key={intervention.fieldName}
+                      name={intervention.name}
+                      onBlur={handleBlur}
+                      onChange={handleChange}
+                      scoreError={
+                        !!(
+                          touched[`${intervention.fieldName}Score`] &&
+                          errors[`${intervention.fieldName}Score`]
+                        )
+                      }
+                      scoreValue={values[`${intervention.fieldName}Score`]}
+                    />
+                  ) : (
+                    <InterventionField
+                      activeInfoButton={activeInfoButton}
+                      checked={values[intervention.fieldName]}
+                      description={intervention.description}
+                      disabled={disabled}
+                      fieldName={intervention.fieldName}
+                      key={intervention.fieldName}
+                      name={intervention.name}
+                      onBlur={handleBlur}
+                      onChange={handleChange}
+                      onMouseEnter={handleInterventionOnMouseEnter}
+                      onMouseLeave={handleInterventionOnMouseLeave}
+                    />
+                  );
+                })}
             </Form.Group>
           );
         })}
