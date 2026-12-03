@@ -1,16 +1,21 @@
 import { EXCLUDE_STRING_VALUE, type TransformedEncounter } from '../../../shared/transform';
+import { format } from 'date-fns';
 import { groupBy, maxBy, orderBy, sumBy, uniq } from 'lodash';
+import { parseDate } from '../../../shared/date-utils';
 import { usernameToName } from '../usernames';
 
 export interface SupervisoryPatient {
   key: string;
   patientName: string;
   providenceMrn: string;
-  mrn: string;
   /** 'yyyy-MM-dd' */
   lastEncounterDate: string;
   encounters: number;
   minutes: number;
+  /** Everyone who saw the patient, most recently first. */
+  socialWorkers: string[];
+  /** The latest psychosocial completion date, 'yyyy-MM-dd', or '' when none was recorded. */
+  psychosocialCompletedDate: string;
 }
 
 const isPatientEncounter = (encounter: TransformedEncounter) =>
@@ -36,35 +41,53 @@ export function socialWorkerNames(encounters: TransformedEncounter[]): string[] 
   );
 }
 
+/** The latest psychosocial completion date among `encounters`, as 'yyyy-MM-dd', or ''. */
+function psychosocialCompletedDate(encounters: TransformedEncounter[]) {
+  const dates = encounters
+    .filter((encounter) => encounter.psychosocialCompleted === true)
+    .map((encounter) => parseDate(String(encounter.psychosocialCompletedDate ?? '')))
+    .filter((date): date is Date => date !== null)
+    .map((date) => format(date, 'yyyy-MM-dd'));
+
+  return dates.sort().at(-1) ?? '';
+}
+
 /**
  * Each patient's totals, most recently seen first. With `socialWorker`, both the patients and
- * their totals come from that social worker's encounters alone.
+ * their totals come from that social worker's encounters alone; the social workers and the
+ * psychosocial completion date still come from all of the patient's encounters.
  */
 export function supervisoryPatients(
   encounters: TransformedEncounter[],
   socialWorker?: string,
 ): SupervisoryPatient[] {
-  const counted = encounters.filter(
-    (encounter) =>
-      isPatientEncounter(encounter) &&
-      (!socialWorker || socialWorkerName(encounter) === socialWorker),
-  );
+  const byPatient = groupBy(encounters.filter(isPatientEncounter), patientKey);
 
-  const patients = Object.entries(groupBy(counted, patientKey)).map(
-    ([key, patientEncounters]): SupervisoryPatient => {
-      const latest = maxBy(patientEncounters, 'encounterDate')!;
+  const patients = Object.entries(byPatient).flatMap(([key, all]): SupervisoryPatient[] => {
+    const counted = socialWorker
+      ? all.filter((encounter) => socialWorkerName(encounter) === socialWorker)
+      : all;
 
-      return {
+    if (counted.length === 0) {
+      return [];
+    }
+
+    const latest = maxBy(counted, 'encounterDate')!;
+    const newestFirst = orderBy(all, 'encounterDate', 'desc');
+
+    return [
+      {
         key,
         patientName: latest.patientName ?? '',
         providenceMrn: withoutExcluded(latest.providenceMrn),
-        mrn: withoutExcluded(latest.mrn),
         lastEncounterDate: latest.encounterDate,
-        encounters: patientEncounters.length,
-        minutes: sumBy(patientEncounters, 'parsedTimeSpent'),
-      };
-    },
-  );
+        encounters: counted.length,
+        minutes: sumBy(counted, 'parsedTimeSpent'),
+        socialWorkers: uniq(newestFirst.map(socialWorkerName)),
+        psychosocialCompletedDate: psychosocialCompletedDate(all),
+      },
+    ];
+  });
 
   return orderBy(patients, ['lastEncounterDate', 'patientName'], ['desc', 'asc']);
 }
