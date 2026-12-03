@@ -303,6 +303,7 @@ export async function transform({
   mapMrns = true,
   fixMrns = true,
   encounterTypes,
+  rawFields,
   onProgress,
   cacheStore,
 }: {
@@ -311,6 +312,8 @@ export async function transform({
   fixMrns?: boolean;
   /** The encounter types to transform and return; every type when omitted. */
   encounterTypes?: string[];
+  /** The encounters' own fields to keep; all when omitted. */
+  rawFields?: ReadonlySet<string>;
   onProgress?: ProgressCallback;
   cacheStore?: EncounterCacheStore;
 }) {
@@ -475,6 +478,7 @@ export async function transform({
     mapMrns,
     (msg) => log.debug(msg),
     encounterTypes,
+    rawFields,
   );
   const tTransform = performance.now();
 
