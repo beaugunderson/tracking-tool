@@ -94,11 +94,82 @@ function hasSingleMrn(encounters: TransformedEncounter[]) {
   return false;
 }
 
-const similarNames = (a: TransformedEncounter, b: TransformedEncounter) =>
-  namesRepresentSamePerson(a.patientName, b.patientName);
+type SameName = (a: string, b: string) => boolean;
 
-const differentBirthDatesOrDissimilarNames = (a: TransformedEncounter, b: TransformedEncounter) =>
-  a.formattedDateOfBirth !== b.formattedDateOfBirth || !similarNames(a, b);
+/**
+ * namesRepresentSamePerson, remembering each pair of names it has compared: a patient's name
+ * repeats on every one of their encounters, and the comparison is the report's main cost.
+ */
+function rememberingSameName(): SameName {
+  const answers = new Map<string, boolean>();
+  return (a, b) => {
+    const key = `${a}\u0000${b}`;
+    let answer = answers.get(key);
+    if (answer === undefined) {
+      answer = namesRepresentSamePerson(a, b);
+      answers.set(key, answer);
+    }
+    return answer;
+  };
+}
+
+const similarNames = (sameName: SameName) => (a: TransformedEncounter, b: TransformedEncounter) =>
+  sameName(a.patientName, b.patientName);
+
+const differentBirthDatesOrDissimilarNames =
+  (sameName: SameName) => (a: TransformedEncounter, b: TransformedEncounter) =>
+    a.formattedDateOfBirth !== b.formattedDateOfBirth || !sameName(a.patientName, b.patientName);
+
+/**
+ * Splits encounters into sets: each set is the first remaining encounter and every remaining
+ * encounter similarityFn matches with it, in their original order. similarityFn reads only the
+ * patient's name and date of birth, so a set compares each distinct pair of those once, rather
+ * than each encounter: a patient can have hundreds of encounters under one MRN.
+ */
+function similaritySets(
+  encounters: TransformedEncounter[],
+  similarityFn: (a: TransformedEncounter, b: TransformedEncounter) => boolean,
+): TransformedEncounter[][] {
+  // the remaining encounters' indexes, by name and date of birth, each list in order
+  const remaining = new Map<string, number[]>();
+  encounters.forEach((encounter, index) => {
+    const key = `${encounter.formattedDateOfBirth}\u0000${encounter.patientName}`;
+    const indexes = remaining.get(key);
+    if (indexes) indexes.push(index);
+    else remaining.set(key, [index]);
+  });
+
+  const sets: TransformedEncounter[][] = [];
+  while (remaining.size > 0) {
+    // the first remaining encounter heads one of the lists
+    let firstKey = '';
+    let first = Infinity;
+    for (const [key, [head]] of remaining) {
+      if (head < first) {
+        first = head;
+        firstKey = key;
+      }
+    }
+
+    const firstIndexes = remaining.get(firstKey)!;
+    firstIndexes.shift();
+    if (firstIndexes.length === 0) remaining.delete(firstKey);
+
+    const set = [first];
+    for (const [key, indexes] of remaining) {
+      if (similarityFn(encounters[first], encounters[indexes[0]])) {
+        set.push(...indexes);
+        remaining.delete(key);
+      }
+    }
+
+    // every other remaining encounter came after the first one
+    set.sort((a, b) => a - b);
+    sets.push(set.map((index) => encounters[index]));
+  }
+
+  return sets;
+}
 
 function makeGroups(
   group: { [name: string]: TransformedEncounter[] },
@@ -108,31 +179,7 @@ function makeGroups(
   const pendingMatches: TransformedEncounter[][] = [];
 
   each(group, (encounters) => {
-    const sets: TransformedEncounter[][] = [];
-    const encountersCopy = encounters.slice();
-
-    while (encountersCopy.length) {
-      const currentSet = [encountersCopy.shift()];
-
-      for (let i = 0; i < encountersCopy.length; i++) {
-        if (!encountersCopy[i]) {
-          continue;
-        }
-
-        if (similarityFn(currentSet[0], encountersCopy[i])) {
-          currentSet.push(encountersCopy[i]);
-          encountersCopy[i] = null;
-        }
-      }
-
-      for (let i = encountersCopy.length - 1; i >= 0; i--) {
-        if (!encountersCopy[i]) {
-          encountersCopy.splice(i, 1);
-        }
-      }
-
-      sets.push(currentSet);
-    }
+    const sets = similaritySets(encounters, similarityFn);
 
     sets.forEach((set) => {
       if (set.length > 1 && needsMatchingFn(set)) {
@@ -207,18 +254,20 @@ export function constructPendingMatchGroups(encounters: TransformedEncounter[]):
     'providenceMrn',
   );
 
+  const sameName = rememberingSameName();
+
   const samePatientDifferentMrns = formatGroups(
-    makeGroups(byDOB, similarNames, hasMultipleMrns),
+    makeGroups(byDOB, similarNames(sameName), hasMultipleMrns),
     'same-patient-different-mrns',
   );
 
   const sameSwedishMrnDifferentPatients = formatGroups(
-    makeGroups(bySwedishMrn, differentBirthDatesOrDissimilarNames, hasSingleMrn),
+    makeGroups(bySwedishMrn, differentBirthDatesOrDissimilarNames(sameName), hasSingleMrn),
     'same-swedish-mrn-different-patients',
   );
 
   const sameProvidenceMrnDifferentPatients = formatGroups(
-    makeGroups(byProvidenceMrn, differentBirthDatesOrDissimilarNames, hasSingleMrn),
+    makeGroups(byProvidenceMrn, differentBirthDatesOrDissimilarNames(sameName), hasSingleMrn),
     'same-providence-mrn-different-patients',
   );
 

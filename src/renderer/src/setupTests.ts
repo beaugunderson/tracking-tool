@@ -1,5 +1,9 @@
 import '@testing-library/jest-dom/vitest';
-import { vi } from 'vitest';
+import { beforeEach, vi } from 'vitest';
+import { forgetLoadedEncounters } from './reporting/load-encounters';
+
+// Report loads are kept between reports; each test starts without any
+beforeEach(() => forgetLoadedEncounters());
 
 // Minimal mock for window.trackingTool so tests that transitively import
 // modules using the Electron IPC bridge don't crash at import time.
@@ -35,7 +39,7 @@ window.trackingTool = {
   fixesGetAll: vi.fn().mockResolvedValue([]),
   fixesRemove: vi.fn().mockResolvedValue(1),
 
-  reportTransform: vi.fn().mockResolvedValue([]),
+  reportTransform: vi.fn().mockResolvedValue({ version: 'test', json: '[]' }),
   onReportProgress: vi.fn().mockReturnValue(() => {}),
 
   findInPage: vi.fn(),

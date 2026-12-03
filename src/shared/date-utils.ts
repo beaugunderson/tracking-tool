@@ -29,11 +29,25 @@ function tryParse(trimmed: string, fmt: string): Date | null {
   return parsed;
 }
 
+// parseDate's answers as times, by the current year and the text: reports parse each patient's
+// date of birth once per encounter, and trying every format is slow
+const parsedTimes = new Map<string, number | null>();
+
 /**
  * Parse a date string trying multiple formats in order. Returns null for invalid input.
  * Two-digit year correction: years <= current year suffix → 2000s, else → 1900s.
  */
 export function parseDate(date: string): Date | null {
+  const key = `${new Date().getFullYear()}\u0000${date}`;
+  let time = parsedTimes.get(key);
+  if (time === undefined) {
+    time = parseDateUncached(date)?.getTime() ?? null;
+    parsedTimes.set(key, time);
+  }
+  return time === null ? null : new Date(time);
+}
+
+function parseDateUncached(date: string): Date | null {
   const trimmed = date ? date.trim() : '';
   if (!trimmed) return null;
 

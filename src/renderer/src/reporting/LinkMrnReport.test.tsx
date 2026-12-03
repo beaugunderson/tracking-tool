@@ -18,9 +18,10 @@ it("names each fix's patient in the Show Fixes view, hidden when results are obf
     patientName: 'Example, Pat',
     providenceMrn: '60000000001',
   });
-  vi.mocked(window.trackingTool.reportTransform).mockResolvedValue(
-    JSON.stringify([projectEncounter(encounter)]),
-  );
+  vi.mocked(window.trackingTool.reportTransform).mockResolvedValue({
+    version: 'test',
+    json: JSON.stringify([projectEncounter(encounter)]),
+  });
   vi.mocked(window.trackingTool.fixesGetAll).mockResolvedValue([
     { _id: 'f1', uniqueId: 'alice-e1', createdAt: new Date(2026, 10, 19), providenceMrn: '6001' },
     { _id: 'f2', uniqueId: 'bob-gone', createdAt: new Date(2026, 10, 20), providenceMrn: '6002' },
@@ -435,6 +436,59 @@ describe('constructPendingMatches', () => {
         id: '9-10',
         type: 'same-providence-mrn-different-patients',
       },
+    ]);
+  });
+
+  it('handles a patient with many encounters without comparing every pair of them', () => {
+    // comparing each pair of these 50,000 takes far longer than a test is allowed
+    const encounters = Array.from({ length: 50000 }, (_, i) => ({
+      uniqueId: String(i),
+      formattedDateOfBirth: '01/01/1950',
+      mrn: 'swedish-1',
+      providenceMrn: 'providence-1',
+      patientName: 'Lovelace, Ada',
+    })) as TransformedEncounter[];
+
+    expect(constructPendingMatchGroups(encounters)).toEqual([]);
+  });
+
+  it('does not treat a missing MRN as an MRN that patients share', () => {
+    // the transform writes EXCLUDE_STRING_VALUE where an encounter has no MRN of a kind
+    const encounters = [
+      {
+        uniqueId: '1',
+        formattedDateOfBirth: '01/01/1950',
+        mrn: EXCLUDE_STRING_VALUE,
+        providenceMrn: 'providence-1',
+        patientName: 'Ada Lovelace',
+      },
+      {
+        uniqueId: '2',
+        formattedDateOfBirth: '02/02/1960',
+        mrn: EXCLUDE_STRING_VALUE,
+        providenceMrn: 'providence-1',
+        patientName: 'Grace Hopper',
+      },
+      {
+        uniqueId: '3',
+        formattedDateOfBirth: '03/03/1970',
+        mrn: 'swedish-3',
+        providenceMrn: EXCLUDE_STRING_VALUE,
+        patientName: 'Alan Turing',
+      },
+      {
+        uniqueId: '4',
+        formattedDateOfBirth: '04/04/1980',
+        mrn: 'swedish-4',
+        providenceMrn: EXCLUDE_STRING_VALUE,
+        patientName: 'Edsger Dijkstra',
+      },
+    ] as TransformedEncounter[];
+
+    const pendingMatches = constructPendingMatchGroups(encounters);
+
+    expect(pendingMatches.map((group) => [group.id, group.type])).toEqual([
+      ['1-2', 'same-providence-mrn-different-patients'],
     ]);
   });
 });

@@ -27,12 +27,13 @@ const rowText = (name: string) =>
   Array.from(screen.getByText(name).closest('tr')!.cells).map((cell) => cell.textContent);
 
 it('opens on the current year and switches to another', async () => {
-  vi.mocked(window.trackingTool.reportTransform).mockResolvedValue(
-    JSON.stringify([
+  vi.mocked(window.trackingTool.reportTransform).mockResolvedValue({
+    version: 'test',
+    json: JSON.stringify([
       encounter('lindce2', `${YEAR}-01-15`, 'n/a'),
       encounter('birdre1', `${YEAR - 1}-02-15`, '10'),
     ]),
-  );
+  });
 
   await act(async () => {
     render(<AnnualGoalReport />);

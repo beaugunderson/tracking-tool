@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   applyMigrations,
   applyMigrationsInMemory,
+  encounterDataVersion,
   forgetCachedEncounters,
   normalizeGlobPattern,
   openDataStore,
@@ -46,6 +47,29 @@ describe('transform fixes', () => {
     const [encounter] = await transform({ rootPath, mapMrns: false });
     return encounter.mrn;
   }
+
+  it('changes the data version when an encounters file or the fixes file changes', async () => {
+    writeFixes([]);
+    const first = await encounterDataVersion(rootPath);
+    expect(await encounterDataVersion(rootPath)).toBe(first);
+
+    fs.appendFileSync(
+      path.join(rootPath, 'alice', 'encounters.json'),
+      `${JSON.stringify({ _id: 'e2', encounterType: 'other', encounterDate: '2026-11-19' })}\n`,
+    );
+    const second = await encounterDataVersion(rootPath);
+    expect(second).not.toBe(first);
+
+    writeFixes([{ _id: 'f1', uniqueId: 'alice-e1', mrn: '1000002' }]);
+    expect(await encounterDataVersion(rootPath)).not.toBe(second);
+  });
+
+  it('changes the data version when a social worker is added', async () => {
+    const first = await encounterDataVersion(rootPath);
+    fs.mkdirSync(path.join(rootPath, 'bob'));
+    fs.writeFileSync(path.join(rootPath, 'bob', 'encounters.json'), '');
+    expect(await encounterDataVersion(rootPath)).not.toBe(first);
+  });
 
   it('applies the newest fix for an encounter, whatever order the file holds them in', async () => {
     // reopening the fixes file rewrites it sorted by _id, which is random, not by date

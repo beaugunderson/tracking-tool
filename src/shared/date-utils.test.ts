@@ -1,6 +1,27 @@
 import { ageInYears, formatDatabase, formatDisplay, parseDate } from './date-utils';
 
 describe('parseDate', () => {
+  it('gives each call its own Date, however often the same text is parsed', () => {
+    const first = parseDate('01/15/2023')!;
+    first.setFullYear(1999);
+
+    expect(formatDatabase(parseDate('01/15/2023')!)).toBe('2023-01-15');
+    expect(parseDate('01/15/2023')).not.toBe(parseDate('01/15/2023'));
+  });
+
+  it('expands a two-digit year against the year it is parsed in', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2040, 5, 1));
+      expect(formatDatabase(parseDate('1/2/39')!)).toBe('2039-01-02');
+
+      vi.setSystemTime(new Date(2038, 5, 1));
+      expect(formatDatabase(parseDate('1/2/39')!)).toBe('1939-01-02');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('parses MM/DD/YYYY', () => {
     const d = parseDate('01/15/2023');
     expect(d).not.toBeNull();
