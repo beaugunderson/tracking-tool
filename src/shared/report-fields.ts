@@ -14,6 +14,22 @@ export const REPORTED_INTERVENTIONS: readonly [keyof TransformedEncounter & stri
   ['suicidehomicide', 'Suicide/homicide'],
 ];
 
+const REPORTED_FIELDS = new Set<string>(REPORTED_INTERVENTIONS.map(([field]) => field));
+
+/** Whether the Intervention Report lists the encounter. */
+export function hasReportedIntervention(encounter: TransformedEncounter): boolean {
+  if (encounter.encounterType !== 'patient') {
+    return false;
+  }
+  // encounters come in many field sets, where walking their own keys beats looking up absent ones
+  for (const key of Object.keys(encounter)) {
+    if (REPORTED_FIELDS.has(key) && encounter[key]) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function reportedInterventions(encounter: TransformedEncounter): string[] {
   if (encounter.encounterType !== 'patient') {
     return [];
