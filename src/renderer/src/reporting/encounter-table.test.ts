@@ -1,6 +1,7 @@
 import {
   chartView,
   currentProviderView,
+  ENCOUNTER_COLUMNS,
   encounterRow,
   type EncounterRowOptions,
   patientView,
@@ -286,4 +287,27 @@ describe('list column queries', () => {
       db.query("SELECT count(*) AS n FROM encounters WHERE list_has_any(tests, ['PHQ'])"),
     ).toEqual([{ n: 1 }]);
   });
+});
+
+it('loads rows into a table of the declared column types and values', async () => {
+  const rows = [row(patient({ _id: '1' })), row(other({ _id: '2' }))];
+  const db = await encounterDatabase(rows);
+
+  expect(
+    db.query(
+      `SELECT column_name, data_type FROM information_schema.columns
+       WHERE table_name = 'encounters' ORDER BY ordinal_position`,
+    ),
+  ).toEqual(
+    Object.entries(ENCOUNTER_COLUMNS).map(([name, type]) => ({
+      column_name: name,
+      data_type: type,
+    })),
+  );
+
+  const loaded = db.query(
+    `SELECT * REPLACE (strftime(encounter_date, '%Y-%m-%d') AS encounter_date)
+     FROM encounters ORDER BY encounter_date`,
+  );
+  expect(loaded).toEqual(rows);
 });
