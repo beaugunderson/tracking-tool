@@ -8,10 +8,12 @@ import {
   forgetCachedEncounters,
   normalizeGlobPattern,
   openDataStore,
+  reportRows,
   transform,
   usernameFromEncounterPath,
 } from './reporting-service';
 import { type EncounterCacheStore } from './encounter-cache-store';
+import { tableFromIPC } from 'apache-arrow';
 
 describe('transform fixes', () => {
   let rootPath: string;
@@ -155,6 +157,34 @@ describe('transform fixes', () => {
     ]);
 
     expect(await fixedMrn()).toBe('1000002');
+  });
+
+  it("encodes the report's rows as Arrow, with fixes applied and names looked up", async () => {
+    fs.appendFileSync(
+      path.join(rootPath, 'alice', 'encounters.json'),
+      [
+        { _id: 'e2', encounterType: 'other', encounterDate: '2026-11-19', activity: 'rounding' },
+        { _id: 'e3', encounterType: 'staff', encounterDate: '2026-11-20', act: true },
+      ]
+        .map((line) => `${JSON.stringify(line)}\n`)
+        .join(''),
+    );
+    writeFixes([{ _id: 'f1', uniqueId: 'alice-e1', mrn: '1000002' }]);
+
+    const table = tableFromIPC(
+      await reportRows({
+        rootPath,
+        rowOptions: { mentalHealthInterventions: ['ACT'], otherCategoryNames: {} },
+      }),
+    );
+
+    expect(table.toArray().map((row) => [row.encounter_type, row.mrn, row.social_worker])).toEqual(
+      [
+        ['Patient', '1000002', 'alice'],
+        ['Other', null, 'alice'],
+        ['Staff', null, 'alice'],
+      ],
+    );
   });
 });
 

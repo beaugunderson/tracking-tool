@@ -8,16 +8,14 @@ import duckdbWasm from '@duckdb/duckdb-wasm/dist/duckdb-base.wasm?url';
 import duckdbWorker from '@duckdb/duckdb-wasm/dist/duckdb-browser-base.worker.js?url';
 import {
   BASE_TABLE,
-  type BaseRow,
-  createBaseTableSql,
   ENCOUNTER_TABLE,
   type EncounterSelection,
+  encounterTypesCondition,
   replaceEncounterTable,
 } from './encounter-table';
 import { categoryTalliesSql, type CategoryTally } from './category-order';
 import { Coordinator, DuckDBWASMConnector } from '@uwdata/mosaic-core';
-
-const ROWS_FILE = 'encounter-rows.json';
+import type { ReportProgress } from '../../../shared/transform';
 
 let databasePromise: Promise<duckdb.AsyncDuckDB> | undefined;
 
@@ -76,24 +74,61 @@ export interface DateRange {
   last: string;
 }
 
-/** Replaces the base table with the given rows, and returns the range of their dates. */
-export function loadBaseRows(rows: BaseRow[]): Promise<DateRange> {
+/** The data version the base table holds, so a report reopened over unchanged data reuses it. */
+let loadedVersion: string | undefined;
+
+/**
+ * Loads every report encounter's row into the base table, unless it already holds the data's
+ * current version, and returns the range of the dates of the encounters of these types.
+ */
+export function loadReportRows(
+  encounterTypes: string[],
+  rowOptions: Parameters<typeof window.trackingTool.reportRows>[0]['rowOptions'],
+  onProgress?: (progress: ReportProgress) => void,
+): Promise<DateRange> {
   return queued(async () => {
     const db = await database();
     const coordinator = await reportCoordinator();
 
     const t0 = performance.now();
-    await db.registerFileText(ROWS_FILE, JSON.stringify(rows));
-    await coordinator.exec(createBaseTableSql(ROWS_FILE));
-    await db.dropFile(ROWS_FILE);
-    window.trackingTool.logDebug(
-      `duckdb: base table=${Math.round(performance.now() - t0)}ms (${rows.length} rows)`,
-    );
+    const cleanup = onProgress && window.trackingTool.onReportProgress(onProgress);
+    let result: Awaited<ReturnType<typeof window.trackingTool.reportRows>>;
+    try {
+      result = await window.trackingTool.reportRows({ rowOptions, knownVersion: loadedVersion });
+    } finally {
+      cleanup?.();
+    }
+    const t1 = performance.now();
+
+    if (result.bytes) {
+      // measured before the insert hands the bytes to DuckDB's worker, which empties them
+      const megabytes = (result.bytes.length / 1024 / 1024).toFixed(1);
+      loadedVersion = undefined;
+      const connection = await db.connect();
+      try {
+        await connection.query(`DROP TABLE IF EXISTS ${BASE_TABLE}`);
+        await connection.insertArrowFromIPCStream(result.bytes, {
+          name: BASE_TABLE,
+          create: true,
+        });
+      } finally {
+        await connection.close();
+      }
+      loadedVersion = result.version;
+      window.trackingTool.logDebug(
+        `duckdb: ipc=${Math.round(t1 - t0)}ms, insert=${Math.round(performance.now() - t1)}ms (${megabytes}MB)`,
+      );
+    } else {
+      window.trackingTool.logDebug(
+        `duckdb: unchanged, reused the base table (check=${Math.round(t1 - t0)}ms)`,
+      );
+    }
 
     const [range] = await queryRows<{ first: string | null; last: string | null }>(
       coordinator,
       `SELECT strftime(min(encounter_date), '%Y-%m-%d') AS first, ` +
-        `strftime(max(encounter_date), '%Y-%m-%d') AS last FROM ${BASE_TABLE}`,
+        `strftime(max(encounter_date), '%Y-%m-%d') AS last FROM ${BASE_TABLE} ` +
+        `WHERE ${encounterTypesCondition(encounterTypes)}`,
     );
     return { first: range?.first ?? '', last: range?.last ?? '' };
   });

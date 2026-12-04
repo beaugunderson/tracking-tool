@@ -5,8 +5,8 @@
 import * as duckdb from '@duckdb/duckdb-wasm/blocking';
 import {
   ALL_ENCOUNTERS,
+  BASE_TABLE,
   type BaseRow,
-  createBaseTableSql,
   createChartViewsSql,
   type EncounterSelection,
   replaceEncounterTable,
@@ -15,6 +15,7 @@ import {
 import { type Connector, Coordinator } from '@uwdata/mosaic-core';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { encodeBaseRows } from '../../../shared/encounter-arrow';
 
 const require = createRequire(import.meta.url);
 const DIST = dirname(require.resolve('@duckdb/duckdb-wasm/dist/duckdb-node-blocking.cjs'));
@@ -46,7 +47,6 @@ function plain(value: unknown): unknown {
 }
 
 let databasePromise: Promise<duckdb.DuckDBBindings> | undefined;
-let files = 0;
 
 /**
  * One database per test file: instantiating DuckDB-WASM takes seconds, and every load replaces
@@ -62,11 +62,11 @@ export async function startDatabase(): Promise<void> {
   await createDatabase();
 }
 
-/** A file name no earlier load in this test file used. */
-const nextFile = () => {
-  files += 1;
-  return `rows-${files}.json`;
-};
+/** Replaces the base table with `rows`, as Arrow bytes like the main process sends. */
+function loadBase(connection: duckdb.DuckDBConnection, rows: BaseRow[]) {
+  connection.query(`DROP TABLE IF EXISTS ${BASE_TABLE}`);
+  connection.insertArrowFromIPCStream(encodeBaseRows(rows), { name: BASE_TABLE, create: true });
+}
 
 async function instantiate() {
   const db = await duckdb.createDuckDB(
@@ -89,12 +89,9 @@ export async function encounterDatabase(
 ): Promise<TestDatabase> {
   const db = await createDatabase();
   const connection = db.connect();
-  const file = nextFile();
-  db.registerFileText(file, JSON.stringify(rows));
-  connection.query(createBaseTableSql(file));
+  loadBase(connection, rows);
   connection.query(selectEncountersSql(selection));
   connection.query(createChartViewsSql());
-  db.dropFile(file);
 
   return {
     query(sql: string) {
@@ -132,11 +129,8 @@ export async function encounterCoordinator(): Promise<TestCoordinator> {
   return {
     coordinator,
     async load(rows, selection = ALL_ENCOUNTERS) {
-      const file = nextFile();
-      db.registerFileText(file, JSON.stringify(rows));
-      await coordinator.exec(createBaseTableSql(file));
+      loadBase(connection, rows);
       await replaceEncounterTable(coordinator, selection);
-      db.dropFile(file);
     },
   };
 }

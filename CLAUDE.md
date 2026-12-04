@@ -50,7 +50,8 @@ pnpm dist-win       # package Windows (CI)
 - `src/renderer/src/main.tsx` - Entry point (renders App into #root)
 - `src/renderer/src/forms/` - Encounter forms: Patient, Community, Staff, Other (all use Formik + withFormik HOC)
 - `src/renderer/src/reporting/` - Reports: InteractiveReport (Mosaic charts), CrisisReport, DataAuditReport, GridReport, LinkMrnReport, SupervisoryReport, AnnualGoalReport
-  - `encounter-table.ts` turns encounters into DuckDB rows (NULL where a value doesn't apply) and defines one view per chart column; `duckdb.ts` loads them; `mosaic-charts.ts` builds the charts; `ReportStats.tsx` computes the totals
+  - The main process turns every encounter into a row (`src/shared/encounter-row.ts`, NULL where a value doesn't apply) and sends them as Arrow bytes (`src/shared/encounter-arrow.ts`); `duckdb.ts` inserts them into a base table once per data version
+  - `encounter-table.ts` selects the `encounters` table from the base table in SQL for the report's controls and type, and defines one view per chart column; `category-order.ts` sizes bars in SQL; `mosaic-charts.ts` builds the charts; `ReportStats.tsx` computes the totals
   - Never publish a selection update while a chart's marks are still initializing (built but not yet drawn): the selection's update queue then waits forever and every chart freezes. `MosaicPlot` hands filters to a rebuilt chart only after its first draw
   - Charts over list columns (tests, interventions) use `listRowChart`: vgplot's `unnest` source option groups by the list instead of its values (uwdata/mosaic#1432; once fixed, `rowChart` with `unnest` can replace it)
 - `src/renderer/src/reporting/data.ts` - Pure data transformation, MRN inference, score categorization, plus `transform()` wrapper that calls IPC

@@ -5,12 +5,16 @@ import log from 'electron-log';
 import os from 'node:os';
 import path from 'node:path';
 import { type CachedEncounterFile, type EncounterCacheStore } from './encounter-cache-store';
+import { encodeBaseRows } from '../shared/encounter-arrow';
+import { encounterRow } from '../shared/encounter-row';
 import { type Fix } from '../shared/fix';
 import { formatDatabase, parseDate } from '../shared/date-utils';
 import { glob } from 'glob';
 import { isAfter, subYears } from 'date-fns';
 import { isEqual } from 'lodash';
 import { type RawEncounter, type ReportProgress, transformEncounters } from '../shared/transform';
+import { REPORT_FIELDS } from '../shared/report-fields';
+import { usernameToName } from '../shared/usernames';
 
 // --- Data migrations (moved from src/data.ts) ---
 
@@ -394,6 +398,51 @@ export async function transform({
     `transform: transformEncounters=${Math.round(tTransform - tParse)}ms, total=${Math.round(tTransform - t0)}ms`,
   );
   return transformed;
+}
+
+/** What turns an encounter into its row that the renderer knows and the main process doesn't. */
+export interface ReportRowOptions {
+  /** Intervention names counted as mental health intervention techniques. */
+  mentalHealthInterventions: string[];
+  /** Maps an Other encounter's activity field name to its display name. */
+  otherCategoryNames: Record<string, string>;
+}
+
+/**
+ * Every encounter's row for the interactive and Other reports, with MRNs mapped and fixed, as an
+ * Arrow IPC stream for the renderer's DuckDB. Each report selects its encounter types from them.
+ */
+export async function reportRows({
+  rootPath,
+  rowOptions,
+  onProgress,
+  cacheStore,
+}: {
+  rootPath: string;
+  rowOptions: ReportRowOptions;
+  onProgress?: ProgressCallback;
+  cacheStore?: EncounterCacheStore;
+}): Promise<Uint8Array> {
+  const encounters = await transform({
+    rootPath,
+    rawFields: REPORT_FIELDS,
+    onProgress,
+    cacheStore,
+  });
+
+  const t0 = performance.now();
+  const options = {
+    mentalHealthInterventions: new Set(rowOptions.mentalHealthInterventions),
+    otherCategoryNames: rowOptions.otherCategoryNames,
+    socialWorkerName: usernameToName,
+  };
+  const rows = encounters.map((encounter) => encounterRow(encounter, options));
+  const t1 = performance.now();
+  const bytes = encodeBaseRows(rows);
+  log.debug(
+    `reportRows: rows=${Math.round(t1 - t0)}ms, arrow=${Math.round(performance.now() - t1)}ms (${(bytes.length / 1024 / 1024).toFixed(1)}MB, ${rows.length} rows)`,
+  );
+  return bytes;
 }
 
 /**

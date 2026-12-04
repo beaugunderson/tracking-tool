@@ -242,6 +242,14 @@ describe('selecting encounters', () => {
     ]);
   });
 
+  it('keeps only the listed encounter types', async () => {
+    const rows = [row(patient()), row(other())];
+
+    expect(
+      await select(rows, { encounterTypes: ['Other'] }, 'SELECT encounter_type FROM encounters'),
+    ).toEqual([{ encounter_type: 'Other' }]);
+  });
+
   it('keeps every encounter as it was without a selection', async () => {
     const rows = [row(patient()), row(other())];
 
@@ -393,4 +401,32 @@ it('loads rows into a table of the declared column types and values', async () =
   );
   // the base table's selection column stays behind
   expect(loaded).toEqual(rows.map((each) => omit(each, 'documentation_only')));
+});
+
+it('loads multibyte text, early dates and NULLs between values', async () => {
+  const rows = [
+    row(
+      patient({ _id: '1', username: 'josé', clinic: 'Café Clinic', encounterDate: '1969-07-20' }),
+    ),
+    row(patient({ _id: '2', username: '名前', clinic: '' })),
+    row(patient({ _id: '3', username: 'josé', clinic: 'Café Clinic' })),
+  ];
+  const db = await encounterDatabase(rows);
+
+  expect(
+    db.query(
+      `SELECT social_worker, clinic, strftime(encounter_date, '%Y-%m-%d') AS date
+       FROM encounters ORDER BY encounter_date, social_worker`,
+    ),
+  ).toEqual([
+    { social_worker: 'JOSÉ', clinic: 'Café Clinic', date: '1969-07-20' },
+    { social_worker: 'JOSÉ', clinic: 'Café Clinic', date: '2026-11-18' },
+    { social_worker: '名前', clinic: null, date: '2026-11-18' },
+  ]);
+});
+
+it('loads no rows into empty tables', async () => {
+  const db = await encounterDatabase([]);
+
+  expect(db.query('SELECT count(*) AS n FROM encounters')).toEqual([{ n: 0 }]);
 });

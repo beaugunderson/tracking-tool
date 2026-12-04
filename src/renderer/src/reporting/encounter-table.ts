@@ -3,14 +3,13 @@
  * base table once; the controls above the charts then choose which of them, and how, make up the
  * `encounters` table and its chart views.
  */
+import { DOCTORS } from '../doctors';
 import {
-  BASE_COLUMNS,
   ENCOUNTER_COLUMNS,
   EVERYONE_ELSE,
   HIDDEN_INTERVENTIONS,
   MAX_INTERVENTIONS_BUCKET,
 } from '../../../shared/encounter-row';
-import { DOCTORS } from '../doctors';
 import type { Coordinator } from '@uwdata/mosaic-core';
 
 export {
@@ -48,6 +47,8 @@ export interface EncounterSelection {
   onlySocialWorker?: string;
   /** Groups every social worker but this one as "Everyone else". */
   individualSocialWorker?: string;
+  /** Keeps only encounters of these types, as the encounter_type column names them. */
+  encounterTypes?: string[];
 }
 
 export const ALL_ENCOUNTERS: EncounterSelection = {
@@ -61,6 +62,11 @@ const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 const quoteList = (values: readonly string[]) => `[${values.map(quote).join(', ')}]`;
 
+/** SQL that is true for encounters of these types, as the encounter_type column names them. */
+export function encounterTypesCondition(encounterTypes: readonly string[]): string {
+  return `list_contains(${quoteList(encounterTypes)}, encounter_type)`;
+}
+
 /** SQL that replaces the encounters table with the base table's rows the selection keeps. */
 export function selectEncountersSql({
   dateFrom,
@@ -69,9 +75,14 @@ export function selectEncountersSql({
   hideDocumentationAndCareCoordination,
   onlySocialWorker,
   individualSocialWorker,
+  encounterTypes,
 }: EncounterSelection): string {
   const conditions: string[] = [];
   const replacements: string[] = [];
+
+  if (encounterTypes !== undefined) {
+    conditions.push(encounterTypesCondition(encounterTypes));
+  }
 
   if (dateFrom && dateTo) {
     conditions.push(`encounter_date BETWEEN ${quote(dateFrom)} AND ${quote(dateTo)}`);
@@ -196,19 +207,4 @@ export async function replaceEncounterTable(
   await coordinator.preaggregator.dropSchema();
   await coordinator.exec(selectEncountersSql(selection));
   await coordinator.exec(createChartViewsSql());
-}
-
-/**
- * SQL that creates the base table from a JSON array of rows registered at `path`.
- * Column types are spelled out so a column that happens to be all NULL still gets its type.
- */
-export function createBaseTableSql(path: string): string {
-  const columns = Object.entries(BASE_COLUMNS)
-    .map(([name, type]) => `${name}: '${type}'`)
-    .join(', ');
-
-  return (
-    `CREATE OR REPLACE TABLE ${BASE_TABLE} AS ` +
-    `SELECT * FROM read_json('${path}', format = 'array', columns = {${columns}})`
-  );
 }

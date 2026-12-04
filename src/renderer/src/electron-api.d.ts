@@ -62,6 +62,17 @@ interface TrackingToolAPI {
     reportedInterventionsOnly?: boolean;
     knownVersion?: string;
   }): Promise<{ version: string; json?: string }>;
+  /**
+   * The interactive and Other reports' rows as an Arrow IPC stream; `bytes` is left out when the
+   * data's version equals `knownVersion`.
+   */
+  reportRows(options: {
+    rowOptions: {
+      mentalHealthInterventions: string[];
+      otherCategoryNames: Record<string, string>;
+    };
+    knownVersion?: string;
+  }): Promise<{ version: string; bytes?: Uint8Array }>;
   /** Asks where to save, then writes; resolves to the file's path, or null when canceled. */
   saveOtherLocationDiagnostics(knownLocations: string[]): Promise<string | null>;
   onReportProgress(
