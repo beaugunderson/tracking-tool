@@ -48,7 +48,7 @@ import {
   type TransformedEncounter,
 } from '../../../shared/transform';
 import { transform } from './load-encounters';
-import { usernameToName } from '../usernames';
+import { usernameToName } from '../../../shared/usernames';
 
 const log = {
   debug: (...args: unknown[]) => window.trackingTool.logDebug(...args),

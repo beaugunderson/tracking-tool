@@ -1,6 +1,6 @@
 import { groupBy, range, sum, sumBy, uniq } from 'lodash';
 import { SCORE_DECLINED, type TransformedEncounter } from '../../../shared/transform';
-import { usernameToName } from '../usernames';
+import { usernameToName } from '../../../shared/usernames';
 
 /** The assessments that count toward the goal. */
 const GOAL_INTERVENTIONS = ['PHQ', 'GAD', 'MoCA', 'Suicide/Homicide', 'Other Assessment'];

@@ -1,5 +1,5 @@
 import { isWithinInterval, parse } from 'date-fns';
-import { usernameToName } from '../usernames';
+import { usernameToName } from '../../../shared/usernames';
 import type { TransformedEncounter } from '../../../shared/transform';
 
 export interface ReportEncounterOptions {

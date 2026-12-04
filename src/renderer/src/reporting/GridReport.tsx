@@ -2,7 +2,7 @@ import './GridReport.css';
 import React from 'react';
 import { Button, Checkbox, CheckboxProps, Table } from 'semantic-ui-react';
 import { eachMonthOfInterval, format, parse, startOfMonth } from 'date-fns';
-import { isIntern } from '../usernames';
+import { isIntern } from '../../../shared/usernames';
 import { MONTHLY_REPORT_OPTIONS, ROW_TYPE } from '../options';
 import { monthlyCounts } from './monthly-counts';
 import { PageLoader } from '../components/PageLoader';
