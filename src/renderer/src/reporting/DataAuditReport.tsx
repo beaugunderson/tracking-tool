@@ -14,7 +14,7 @@ import { isAfter, isBefore, subYears } from 'date-fns';
 import { PageLoader } from '../components/PageLoader';
 import { sortBy } from 'lodash';
 import { transform } from './load-encounters';
-import { usernameToName } from '../usernames';
+import { usernameToName } from '../../../shared/usernames';
 
 interface DataAuditReportProps {}
 

@@ -2,7 +2,7 @@ import { EXCLUDE_STRING_VALUE, type TransformedEncounter } from '../../../shared
 import { format } from 'date-fns';
 import { groupBy, maxBy, orderBy, sumBy, uniq } from 'lodash';
 import { parseDate } from '../../../shared/date-utils';
-import { usernameToName } from '../usernames';
+import { usernameToName } from '../../../shared/usernames';
 
 export interface SupervisoryPatient {
   key: string;
