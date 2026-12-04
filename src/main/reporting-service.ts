@@ -344,12 +344,23 @@ export async function transform({
 
   const tLoad = performance.now();
 
+  // A fix's uniqueId is `${username}-${_id}`, and NeDB _ids hold no dashes, so this set of _ids
+  // lets an encounter without a fix skip building its key
+  const fixedIds = new Set(
+    [...(fixesByUniqueId?.keys() ?? [])].map((uniqueId) =>
+      uniqueId.slice(uniqueId.lastIndexOf('-') + 1),
+    ),
+  );
+
   // Apply fixes to copies, so the cache keeps each file's own data
   const allEncounters: RawEncounter[] = [];
   for (const encounters of files) {
     for (const encounter of encounters) {
       const fix =
-        fixMrns && fixesByUniqueId && encounter.encounterType === 'patient'
+        fixMrns &&
+        fixesByUniqueId &&
+        encounter.encounterType === 'patient' &&
+        fixedIds.has(encounter._id)
           ? fixesByUniqueId.get(`${encounter.username}-${encounter._id}`)
           : undefined;
 

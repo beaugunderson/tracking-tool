@@ -3,10 +3,10 @@
  * Can run in both main process and renderer.
  */
 import { ageInYears, formatDisplay, parseDate } from './date-utils';
+import { hasReportedIntervention } from './report-fields';
 import { INTERVENTION_FIELDS } from './intervention-fields';
 import { isNaN, isNumber } from 'lodash';
 import { parse } from 'date-fns';
-import { reportedInterventions } from './report-fields';
 
 const DATE_FORMAT_DATABASE = 'yyyy-MM-dd';
 
@@ -428,7 +428,7 @@ export function transformEncounters(
       VALID_ENCOUNTER_TYPES.has(encounter.encounterType) &&
       types.has(encounter.encounterType) &&
       (!reportedInterventionsOnly ||
-        reportedInterventions(encounter as unknown as TransformedEncounter).length > 0),
+        hasReportedIntervention(encounter as unknown as TransformedEncounter)),
   );
 
   const t2 = performance.now();

@@ -81,6 +81,16 @@ describe('transform fixes', () => {
     expect(await fixedMrn()).toBe('1000003');
   });
 
+  it('applies a fix to the encounter of a username with a dash in it', async () => {
+    fs.renameSync(path.join(rootPath, 'alice'), path.join(rootPath, 'mary-ann'));
+    writeFixes([
+      { _id: 'f1', uniqueId: 'ann-e1', mrn: '1000004' },
+      { _id: 'f2', uniqueId: 'mary-ann-e1', mrn: '1000002' },
+    ]);
+
+    expect(await fixedMrn()).toBe('1000002');
+  });
+
   it('reuses an unchanged encounters file without reading it again', async () => {
     const file = path.join(rootPath, 'alice', 'encounters.json');
     // a whole second, which utimes can set exactly

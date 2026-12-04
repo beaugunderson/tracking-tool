@@ -1,4 +1,4 @@
-import { reportedInterventions } from '../../../shared/report-fields';
+import { hasReportedIntervention } from '../../../shared/report-fields';
 import type { ReportProgress, TransformedEncounter } from '../../../shared/transform';
 
 /** Which encounters a report loads. */
@@ -57,7 +57,7 @@ function selected(load: Loaded, selection: Selection): TransformedEncounter[] {
     load.encounters.filter(
       (encounter) =>
         (!encounterTypes || encounterTypes.includes(encounter.encounterType)) &&
-        (!reportedInterventionsOnly || reportedInterventions(encounter).length > 0),
+        (!reportedInterventionsOnly || hasReportedIntervention(encounter)),
     ),
   ) as TransformedEncounter[];
 }
