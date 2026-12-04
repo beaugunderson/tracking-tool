@@ -198,7 +198,13 @@ ipcMain.handle(
     {
       knownVersion,
       ...options
-    }: { mapMrns?: boolean; fixMrns?: boolean; encounterTypes?: string[]; knownVersion?: string },
+    }: {
+      mapMrns?: boolean;
+      fixMrns?: boolean;
+      encounterTypes?: string[];
+      reportedInterventionsOnly?: boolean;
+      knownVersion?: string;
+    },
   ) => {
     const rootPath = store.get('root-path') as string;
     // Read before the load, so a file that changes during it makes the next load read again

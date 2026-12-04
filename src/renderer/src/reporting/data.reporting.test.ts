@@ -668,13 +668,30 @@ describe('transformEncounters', () => {
     expect(second.providenceMrn).toBe(EXCLUDE_STRING_VALUE);
   });
 
+  it('returns only the patient encounters with a reported intervention, mapping MRNs from all', () => {
+    const encounters = [
+      makeEncounter({ mrn: 's1', providenceMrn: 'p1', _id: '1' }),
+      makeEncounter({ mrn: 's1', providenceMrn: '', suicidehomicide: true, _id: '2' }),
+      { ...makeEncounter({ _id: '3' }), encounterType: 'other' } as PatientEncounter,
+    ];
+
+    const result = transformEncounters(encounters, true, undefined, {
+      reportedInterventionsOnly: true,
+    });
+
+    expect(result.map((e) => e._id)).toEqual(['2']);
+    expect(result[0].providenceMrn).toBe('p1');
+  });
+
   it('returns only the asked-for encounter types', () => {
     const encounters = [
       makeEncounter({ encounterType: 'patient', _id: '1' }),
       makeEncounter({ encounterType: 'staff', _id: '2' }),
       makeEncounter({ encounterType: 'other', _id: '3' }),
     ];
-    const result = transformEncounters(encounters, false, undefined, ['other', 'staff']);
+    const result = transformEncounters(encounters, false, undefined, {
+      encounterTypes: ['other', 'staff'],
+    });
     expect(result.map((e) => e._id)).toEqual(['2', '3']);
   });
 
@@ -684,7 +701,9 @@ describe('transformEncounters', () => {
       { ...makeEncounter({ _id: '2' }), encounterType: 'other', activity: 'project' },
     ] as PatientEncounter[];
 
-    const projected = transformEncounters(encounters, true, undefined, undefined, REPORT_FIELDS);
+    const projected = transformEncounters(encounters, true, undefined, {
+      rawFields: REPORT_FIELDS,
+    });
 
     expect(projected).toEqual(
       transformEncounters(encounters, true).map((encounter) =>
