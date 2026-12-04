@@ -77,6 +77,9 @@ export interface DateRange {
 /** The data version the base table holds, so a report reopened over unchanged data reuses it. */
 let loadedVersion: string | undefined;
 
+/** How many chunk tables the base table's view reads, to drop on the next load. */
+let baseChunkTables = 0;
+
 /**
  * Loads every report encounter's row into the base table, unless it already holds the data's
  * current version, and returns the range of the dates of the encounters of these types.
@@ -87,36 +90,52 @@ export function loadReportRows(
   onProgress?: (progress: ReportProgress) => void,
 ): Promise<DateRange> {
   return queued(async () => {
-    const db = await database();
-    const coordinator = await reportCoordinator();
-
     const t0 = performance.now();
     const cleanup = onProgress && window.trackingTool.onReportProgress(onProgress);
-    let result: Awaited<ReturnType<typeof window.trackingTool.reportRows>>;
-    try {
-      result = await window.trackingTool.reportRows({ rowOptions, knownVersion: loadedVersion });
-    } finally {
-      cleanup?.();
-    }
+    // the main process builds the rows while DuckDB starts
+    const rows = window.trackingTool
+      .reportRows({ rowOptions, knownVersion: loadedVersion })
+      .finally(() => cleanup?.());
+    const [db, coordinator] = await Promise.all([database(), reportCoordinator()]);
+    const tStarted = performance.now();
+    const result = await rows;
     const t1 = performance.now();
 
     if (result.bytes) {
       // measured before the insert hands the bytes to DuckDB's worker, which empties them
-      const megabytes = (result.bytes.length / 1024 / 1024).toFixed(1);
+      const megabytes = (
+        result.bytes.reduce((sum, chunk) => sum + chunk.length, 0) /
+        1024 /
+        1024
+      ).toFixed(1);
       loadedVersion = undefined;
       const connection = await db.connect();
       try {
-        await connection.query(`DROP TABLE IF EXISTS ${BASE_TABLE}`);
-        await connection.insertArrowFromIPCStream(result.bytes, {
-          name: BASE_TABLE,
-          create: true,
-        });
+        // One stream from each encounter worker, each its own table: DuckDB creates a table from
+        // a stream several times faster than it appends one to a table
+        await connection.query(`DROP VIEW IF EXISTS ${BASE_TABLE}`);
+        for (let i = 0; i < baseChunkTables; i += 1) {
+          await connection.query(`DROP TABLE IF EXISTS ${BASE_TABLE}_${i}`);
+        }
+        baseChunkTables = 0;
+        for (const [i, chunk] of result.bytes.entries()) {
+          await connection.insertArrowFromIPCStream(chunk, {
+            name: `${BASE_TABLE}_${i}`,
+            create: true,
+          });
+          baseChunkTables = i + 1;
+        }
+        await connection.query(
+          `CREATE VIEW ${BASE_TABLE} AS ${result.bytes
+            .map((_, i) => `SELECT * FROM ${BASE_TABLE}_${i}`)
+            .join(' UNION ALL ')}`,
+        );
       } finally {
         await connection.close();
       }
       loadedVersion = result.version;
       window.trackingTool.logDebug(
-        `duckdb: ipc=${Math.round(t1 - t0)}ms, insert=${Math.round(performance.now() - t1)}ms (${megabytes}MB)`,
+        `duckdb: ipc=${Math.round(t1 - t0)}ms (duckdb started at ${Math.round(tStarted - t0)}ms), insert=${Math.round(performance.now() - t1)}ms (${megabytes}MB)`,
       );
     } else {
       window.trackingTool.logDebug(

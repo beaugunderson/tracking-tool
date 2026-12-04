@@ -214,7 +214,8 @@ ipcMain.handle(
       return { version };
     }
 
-    const result = await reportingService.transform({
+    // A JSON string crosses IPC much faster than a structured clone of the array
+    const json = await reportingService.transformJson({
       ...options,
       rootPath,
       cacheStore: reportCacheStore(),
@@ -222,12 +223,6 @@ ipcMain.handle(
       rawFields: REPORT_FIELDS,
       onProgress: (progress) => event.sender.send('reporting:progress', progress),
     });
-    // A JSON string crosses IPC much faster than a structured clone of the array
-    const t0 = performance.now();
-    const json = JSON.stringify(result);
-    log.debug(
-      `reporting:transform: JSON.stringify=${Math.round(performance.now() - t0)}ms (${(json.length / 1024 / 1024).toFixed(1)}MB, ${result.length} encounters)`,
-    );
     return { version, json };
   },
 );
@@ -261,12 +256,13 @@ ipcMain.handle(
 // information, for a site to email; returns the file's path, or null when canceled
 ipcMain.handle('diagnostics:saveOtherLocations', async (event, knownLocations: string[]) => {
   const rootPath = store.get('root-path') as string;
-  const files = await reportingService.loadEncounterFiles({
+  const encounters = await reportingService.encountersOfType({
     rootPath,
+    encounterType: 'other',
     cacheStore: reportCacheStore(),
   });
   const text = describeOtherLocations({
-    encounters: files.flat(),
+    encounters,
     knownLocations,
     appVersion: app.getVersion(),
     generatedAt: new Date(),

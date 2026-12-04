@@ -4,17 +4,20 @@ import fs from 'node:fs';
 import log from 'electron-log';
 import os from 'node:os';
 import path from 'node:path';
-import { type CachedEncounterFile, type EncounterCacheStore } from './encounter-cache-store';
+import { deriveGoalsOfCare, parseNedbContent } from './encounter-files';
 import { encodeBaseRows } from '../shared/encounter-arrow';
-import { encounterRow } from '../shared/encounter-row';
+import { type EncounterCacheStore, type StoredEncounterFile } from './encounter-cache-store';
+import { EncounterPool } from './encounter-pool';
+import { type FileText, type FixList, type ReportRowOptions } from './encounter-shard';
 import { type Fix } from '../shared/fix';
 import { formatDatabase, parseDate } from '../shared/date-utils';
 import { glob } from 'glob';
+import { inferMrns, type RawEncounter, type ReportProgress } from '../shared/transform';
 import { isAfter, subYears } from 'date-fns';
 import { isEqual } from 'lodash';
-import { type RawEncounter, type ReportProgress, transformEncounters } from '../shared/transform';
-import { REPORT_FIELDS } from '../shared/report-fields';
-import { usernameToName } from '../shared/usernames';
+
+export { applyMigrationsInMemory } from './encounter-files';
+export type { ReportRowOptions } from './encounter-shard';
 
 // --- Data migrations (moved from src/data.ts) ---
 
@@ -22,21 +25,6 @@ interface Migration {
   id: string;
   query: object;
   transform: (encounter: RawEncounter) => RawEncounter;
-}
-
-/**
- * Goals of Care is either checked directly on the form or, on encounters
- * predating the field, implied by the four legacy Advanced Care Planning
- * interventions it replaced. Never turns an existing true back into false.
- */
-function deriveGoalsOfCare(encounter: RawEncounter): boolean {
-  return Boolean(
-    encounter.goalsOfCare ||
-    encounter.facilitation ||
-    encounter.valuesAssessment ||
-    encounter.advancedIllness ||
-    encounter.formCompletion,
-  );
 }
 
 const migrations: Migration[] = [
@@ -170,9 +158,13 @@ export function usernameFromEncounterPath(filePath: string): string {
   return path.basename(path.dirname(filePath));
 }
 
+/**
+ * Every user's encounters file, sorted, which is the order reports list their encounters in:
+ * glob's own order changes from call to call.
+ */
 async function getEncounterFiles(rootPath: string): Promise<string[]> {
   const pattern = normalizeGlobPattern(path.join(rootPath, '*', 'encounters.json'));
-  return glob(pattern);
+  return (await glob(pattern)).sort();
 }
 
 /**
@@ -180,7 +172,7 @@ async function getEncounterFiles(rootPath: string): Promise<string[]> {
  * modification time and size. Equal versions mean a report window can reuse what it loaded.
  */
 export async function encounterDataVersion(rootPath: string): Promise<string> {
-  const files = [...(await getEncounterFiles(rootPath))].sort();
+  const files = await getEncounterFiles(rootPath);
   files.push(path.join(rootPath, 'fixes', 'fixes.json'));
   const stats = await Promise.all(
     files.map(async (file) => {
@@ -216,43 +208,73 @@ export async function getFixes(filename: string): Promise<Fix[]> {
 // --- Fast reporting pipeline (bypasses NeDB for read-only bulk access) ---
 
 /**
- * Parse NeDB content (newline-delimited JSON, append-only): later entries
- * for the same _id override earlier ones, and $$deleted entries remove docs.
+ * Holds each encounters.json's parsed, migrated encounters across report loads, reused while the
+ * file's modification time and size are unchanged; the cacheStore carries them across app
+ * starts. Fixes are applied to copies.
  */
-function parseNedbContent<T extends { _id?: string }>(content: string): T[] {
-  const byId = new Map<string, T>();
+const pool = new EncounterPool();
 
-  for (const line of content.split('\n')) {
-    if (!line) continue;
-    try {
-      const doc = JSON.parse(line);
-      if (doc.$$deleted && doc._id) {
-        byId.delete(doc._id);
-      } else if (doc._id) {
-        byId.set(doc._id, doc);
-      }
-    } catch {
-      // Skip malformed lines (partial writes, corruption)
-    }
-  }
-
-  return Array.from(byId.values());
-}
-
-/**
- * Each encounters.json's parsed, migrated encounters, reused while the file's modification
- * time and size are unchanged; transform's cacheStore carries them across app starts. Fixes
- * are applied to copies.
- */
-const encounterFileCache = new Map<string, CachedEncounterFile>();
-
-/** Empties the in-memory cache, as an app restart does. */
+/** Stops the encounter workers, so the next load starts from nothing, as an app restart does. */
 export function forgetCachedEncounters() {
-  encounterFileCache.clear();
+  pool.reset();
 }
 
-const isCurrent = (cached: CachedEncounterFile | undefined, mtimeMs: number, size: number) =>
-  cached !== undefined && cached.mtimeMs === mtimeMs && cached.size === size;
+/** One report load at a time: a load decides which worker holds which file. */
+let loads: Promise<unknown> = Promise.resolve();
+
+function exclusive<T>(load: () => Promise<T>): Promise<T> {
+  const next = loads.then(load, load);
+  loads = next.catch(() => {});
+  return next;
+}
+
+/** Cache writes wait until a load has answered, so they never delay a report. */
+let cacheWrites: Promise<void> = Promise.resolve();
+
+/** Stores the files the load parsed from the share, then drops entries for files now gone. */
+function writeLater(cacheStore: EncounterCacheStore, parsed: Stat[], keep: string[]) {
+  cacheWrites = cacheWrites
+    .then(
+      () =>
+        new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        }),
+    )
+    .then(() =>
+      // queued like a load, so what the workers hold can't change while they serialize it
+      exclusive(async () => {
+        const current = parsed.filter(({ file, mtimeMs, size }) =>
+          pool.holds(file, mtimeMs, size),
+        );
+        const byWorker = pool.byWorker(current.map(({ file }) => file));
+        const json = await Promise.all(
+          byWorker.map((own, worker) =>
+            own.length ? pool.call<string[]>(worker, { op: 'json', files: own }) : [],
+          ),
+        );
+        const byFile = new Map(byWorker.flatMap((own, w) => own.map((f, i) => [f, json[w][i]])));
+        return current.map(
+          (stat): StoredEncounterFile => ({ ...stat, json: byFile.get(stat.file)! }),
+        );
+      }),
+    )
+    .then(async (entries) => {
+      for (const entry of entries) {
+        await cacheStore
+          .write(entry)
+          .catch((err) => log.error(`encounter cache: write failed (${(err as Error).name})`));
+      }
+      await cacheStore
+        .prune(keep)
+        .catch((err) => log.error(`encounter cache: prune failed (${(err as Error).name})`));
+    })
+    .catch((err) => log.error(`encounter cache: not written (${(err as Error).name})`));
+}
+
+/** Resolves once the cache writes of every load so far have finished. */
+export function settleCacheWrites() {
+  return cacheWrites;
+}
 
 /** When a fix was made; read straight from the file, NeDB stores dates as {"$$date": ms}. */
 function fixTime(fix: Fix): number {
@@ -266,41 +288,170 @@ function readNedbFileDirect<T extends { _id?: string }>(filename: string): T[] {
   return parseNedbContent<T>(fs.readFileSync(filename, 'utf-8'));
 }
 
-/**
- * Apply data migrations in memory (no NeDB queries needed). Idempotent. Changes the encounters
- * themselves, which are freshly parsed: copying most of them costs more than the migrations.
- */
-export function applyMigrationsInMemory(encounters: RawEncounter[]): RawEncounter[] {
-  const now = new Date();
-
-  for (const encounter of encounters) {
-    if (encounter.encounterType === 'patient') {
-      encounter.goalsOfCare = deriveGoalsOfCare(encounter);
-
-      const dateOfBirth = parseDate(encounter.dateOfBirth);
-      if (dateOfBirth && isAfter(dateOfBirth, now)) {
-        encounter.dateOfBirth = formatDatabase(subYears(dateOfBirth, 100));
-      }
-    }
-
-    if (
-      (encounter.encounterType === 'patient' || encounter.encounterType === 'community') &&
-      encounter.externalSupportiveCare &&
-      !encounter.otherCommunityResources
-    ) {
-      encounter.otherCommunityResources = true;
+/** Each encounter's newest fix, read straight from the fixes file; none when not fixing MRNs. */
+function readFixes(rootPath: string, fixMrns: boolean): FixList {
+  if (!fixMrns) {
+    return [];
+  }
+  const fixesByUniqueId = new Map<string, Fix>();
+  // NeDB rewrites the file sorted by _id on every open, so file order says nothing about age
+  for (const fix of readNedbFileDirect<Fix>(path.join(rootPath, 'fixes', 'fixes.json'))) {
+    const current = fix.uniqueId ? fixesByUniqueId.get(fix.uniqueId) : undefined;
+    if (fix.uniqueId && (!current || fixTime(fix) >= fixTime(current))) {
+      fixesByUniqueId.set(fix.uniqueId, fix);
     }
   }
+  return [...fixesByUniqueId].map(([uniqueId, { dateOfBirth, mrn, providenceMrn }]) => [
+    uniqueId,
+    { dateOfBirth, mrn, providenceMrn },
+  ]);
+}
 
-  return encounters;
+const CONCURRENCY = 10;
+
+/** Runs each in batches of CONCURRENCY, so a network share never sees hundreds of requests. */
+async function inBatches<T, R>(items: readonly T[], each: (item: T) => Promise<R>) {
+  const results: R[] = [];
+  for (let i = 0; i < items.length; i += CONCURRENCY) {
+    results.push(...(await Promise.all(items.slice(i, i + CONCURRENCY).map(each))));
+  }
+  return results;
+}
+
+/** A file's bytes, transferred to its worker when they own their buffer, copied otherwise. */
+function transferable(bytes: Buffer): { text: Uint8Array; transfer: ArrayBuffer[] } {
+  const owns = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength;
+  const text = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return { text, transfer: owns ? [bytes.buffer as ArrayBuffer] : [] };
+}
+
+interface Stat {
+  file: string;
+  mtimeMs: number;
+  size: number;
 }
 
 /**
- * Main reporting pipeline. Reads encounter files directly (bypassing NeDB
- * engine overhead), applies migrations in memory, uses indexed fix lookups,
- * and transforms encounters.
+ * Brings the workers' encounters up to date with the share. A file that changed since a worker
+ * read it comes from the cache store when that holds its current version, and is otherwise
+ * copied from the share and parsed. Returns the files in report order, grouped by the worker
+ * holding each, and the newly parsed files for the cache store.
  */
-export async function transform({
+async function syncEncounterFiles(
+  rootPath: string,
+  onProgress: ProgressCallback | undefined,
+  cacheStore: EncounterCacheStore | undefined,
+) {
+  const tStart = performance.now();
+  const files = await getEncounterFiles(rootPath);
+  onProgress?.({ phase: 'Checking encounter files', current: 0, total: files.length });
+
+  const stats = await inBatches(files, async (file): Promise<Stat> => {
+    const { mtimeMs, size } = await fs.promises.stat(file);
+    return { file, mtimeMs, size };
+  });
+  const stale = stats.filter(({ file, mtimeMs, size }) => !pool.holds(file, mtimeMs, size));
+
+  const texts: (FileText & Stat & { transfer: ArrayBuffer[] })[] = [];
+  const changed: Stat[] = [];
+  await inBatches(stale, async (stat) => {
+    const stored = await cacheStore?.read(stat.file);
+    if (stored && stored.mtimeMs === stat.mtimeMs && stored.size === stat.size) {
+      const username = usernameFromEncounterPath(stat.file);
+      texts.push({ ...stat, username, text: stored.json, fromCache: true, transfer: [] });
+    } else {
+      changed.push(stat);
+    }
+  });
+
+  const tStored = performance.now();
+
+  // Copy encounter files to a local temp directory first: reading from local disk is much faster
+  // than reading from a network drive (S:\)
+  onProgress?.({ phase: 'Copying encounter files', current: 0, total: changed.length });
+  const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'tracking-tool-'));
+  try {
+    await inBatches(changed, async (stat) => {
+      const username = usernameFromEncounterPath(stat.file);
+      const localPath = path.join(tmpDir, `${username}.json`);
+      await fs.promises.copyFile(stat.file, localPath);
+      const bytes = transferable(await fs.promises.readFile(localPath));
+      texts.push({ ...stat, username, ...bytes, fromCache: false });
+    });
+  } finally {
+    fs.promises
+      .rm(tmpDir, { recursive: true })
+      .catch((err) => log.error(`Failed to clean temp dir (${(err as Error).name})`));
+  }
+
+  const tRead = performance.now();
+
+  pool.keepOnly(files);
+  const loading = Array.from({ length: pool.size }, () => [] as typeof texts);
+  for (const text of texts) {
+    const worker = pool.workerFor(text.file);
+    pool.record(text.file, { worker, mtimeMs: text.mtimeMs, size: text.size });
+    loading[worker].push(text);
+  }
+  const byWorker = pool.byWorker(files);
+
+  onProgress?.({ phase: 'Reading encounters', current: 0, total: texts.length });
+  await Promise.all(
+    byWorker.map((keep, worker) =>
+      pool.call(
+        worker,
+        {
+          op: 'load',
+          texts: loading[worker].map(({ file, username, text, fromCache }) => ({
+            file,
+            username,
+            text,
+            fromCache,
+          })),
+          keep,
+        },
+        loading[worker].flatMap(({ transfer }) => transfer),
+      ),
+    ),
+  );
+
+  log.debug(
+    `syncEncounterFiles: ${files.length} files, ${stale.length} stale (${stale.length - changed.length} from the cache store), stat+store=${Math.round(tStored - tStart)}ms, copy+read=${Math.round(tRead - tStored)}ms, parse=${Math.round(performance.now() - tRead)}ms (workers ${pool.spread()})`,
+  );
+  return { files, byWorker, parsed: changed };
+}
+
+/** In report order, each file's answer from the worker holding it. */
+function inFileOrder<T>(files: readonly string[], byWorker: string[][], answers: T[][]): T[] {
+  const byFile = new Map<string, T>();
+  byWorker.forEach((own, worker) =>
+    own.forEach((file, i) => byFile.set(file, answers[worker][i])),
+  );
+  return files.map((file) => byFile.get(file)!);
+}
+
+/** JSON of the Providence and Swedish MRN mappings, inferred from every file's patient MRNs. */
+async function inferMrnMappings(files: string[], byWorker: string[][], fixes: FixList) {
+  const pairs = await Promise.all(
+    byWorker.map((own, worker) =>
+      pool.call<string[][]>(worker, { op: 'mrnPairs', files: own, fixes }),
+    ),
+  );
+  const encounters: { mrn: string; providenceMrn: string }[] = [];
+  for (const flat of inFileOrder(files, byWorker, pairs)) {
+    for (let i = 0; i < flat.length; i += 2) {
+      encounters.push({ mrn: flat[i], providenceMrn: flat[i + 1] });
+    }
+  }
+  return JSON.stringify(inferMrns(encounters));
+}
+
+/**
+ * Main reporting pipeline: every report's encounters, transformed, as a JSON array in file
+ * order. Reads encounter files directly (bypassing NeDB engine overhead), applies migrations in
+ * memory, and fixes MRNs, all in the encounter workers.
+ */
+export function transformJson({
   rootPath,
   mapMrns = true,
   fixMrns = true,
@@ -321,96 +472,46 @@ export async function transform({
   reportedInterventionsOnly?: boolean;
   onProgress?: ProgressCallback;
   cacheStore?: EncounterCacheStore;
-}) {
-  const t0 = performance.now();
+}): Promise<string> {
+  return exclusive(async () => {
+    const t0 = performance.now();
+    const fixes = readFixes(rootPath, fixMrns);
+    const { files, byWorker, parsed } = await syncEncounterFiles(rootPath, onProgress, cacheStore);
+    const t1 = performance.now();
 
-  // Build fix index for O(1) lookups (replaces O(n) findLast per encounter)
-  let fixesByUniqueId: Map<string, Fix> | undefined;
-  if (fixMrns) {
-    onProgress?.({ phase: 'Loading fixes', current: 0, total: 0 });
-    const fixesFilePath = path.join(rootPath, 'fixes', 'fixes.json');
-    const fixes = readNedbFileDirect<Fix>(fixesFilePath);
-    fixesByUniqueId = new Map();
-    // NeDB rewrites the file sorted by _id on every open, so file order says nothing about age
-    for (const fix of fixes) {
-      const current = fix.uniqueId ? fixesByUniqueId.get(fix.uniqueId) : undefined;
-      if (fix.uniqueId && (!current || fixTime(fix) >= fixTime(current))) {
-        fixesByUniqueId.set(fix.uniqueId, fix);
-      }
-    }
-  }
+    onProgress?.({ phase: 'Transforming encounters', current: files.length, total: files.length });
+    const mrnMappings = mapMrns ? await inferMrnMappings(files, byWorker, fixes) : null;
+    const t2 = performance.now();
 
-  const tFixes = performance.now();
+    const bodies = await Promise.all(
+      byWorker.map((own, worker) =>
+        pool.call<string[]>(worker, {
+          op: 'transform',
+          files: own,
+          fixes,
+          mrnMappings,
+          encounterTypes,
+          rawFields: rawFields && [...rawFields],
+          reportedInterventionsOnly,
+        }),
+      ),
+    );
+    const json = `[${inFileOrder(files, byWorker, bodies).filter(Boolean).join(',')}]`;
 
-  const files = await loadEncounterFiles({ rootPath, onProgress, cacheStore });
-
-  const tLoad = performance.now();
-
-  // A fix's uniqueId is `${username}-${_id}`, and NeDB _ids hold no dashes, so this set of _ids
-  // lets an encounter without a fix skip building its key
-  const fixedIds = new Set(
-    [...(fixesByUniqueId?.keys() ?? [])].map((uniqueId) =>
-      uniqueId.slice(uniqueId.lastIndexOf('-') + 1),
-    ),
-  );
-
-  // Apply fixes to copies, so the cache keeps each file's own data
-  const allEncounters: RawEncounter[] = [];
-  for (const encounters of files) {
-    for (const encounter of encounters) {
-      const fix =
-        fixMrns &&
-        fixesByUniqueId &&
-        encounter.encounterType === 'patient' &&
-        fixedIds.has(encounter._id)
-          ? fixesByUniqueId.get(`${encounter.username}-${encounter._id}`)
-          : undefined;
-
-      if (!fix) {
-        allEncounters.push(encounter);
-      } else {
-        const fixed = { ...encounter };
-        if (fix.dateOfBirth !== undefined) fixed.dateOfBirth = fix.dateOfBirth;
-        if (fix.mrn !== undefined) fixed.mrn = fix.mrn;
-        if (fix.providenceMrn !== undefined) fixed.providenceMrn = fix.providenceMrn;
-        allEncounters.push(fixed);
-      }
-    }
-  }
-
-  const tParse = performance.now();
-  onProgress?.({ phase: 'Transforming encounters', current: files.length, total: files.length });
-
-  log.debug(
-    `transform: fixes=${Math.round(tFixes - t0)}ms (${fixesByUniqueId?.size ?? 0} indexed), load=${Math.round(tLoad - tFixes)}ms, apply fixes=${Math.round(tParse - tLoad)}ms (${allEncounters.length} encounters)`,
-  );
-
-  const transformed = transformEncounters(allEncounters, mapMrns, (msg) => log.debug(msg), {
-    encounterTypes,
-    rawFields,
-    reportedInterventionsOnly,
+    log.debug(
+      `transformJson: load=${Math.round(t1 - t0)}ms, mrns=${Math.round(t2 - t1)}ms, transform=${Math.round(performance.now() - t2)}ms (${(json.length / 1024 / 1024).toFixed(1)}MB)`,
+    );
+    if (cacheStore) writeLater(cacheStore, parsed, files);
+    return json;
   });
-  const tTransform = performance.now();
-
-  log.debug(
-    `transform: transformEncounters=${Math.round(tTransform - tParse)}ms, total=${Math.round(tTransform - t0)}ms`,
-  );
-  return transformed;
-}
-
-/** What turns an encounter into its row that the renderer knows and the main process doesn't. */
-export interface ReportRowOptions {
-  /** Intervention names counted as mental health intervention techniques. */
-  mentalHealthInterventions: string[];
-  /** Maps an Other encounter's activity field name to its display name. */
-  otherCategoryNames: Record<string, string>;
 }
 
 /**
- * Every encounter's row for the interactive and Other reports, with MRNs mapped and fixed, as an
- * Arrow IPC stream for the renderer's DuckDB. Each report selects its encounter types from them.
+ * Every encounter's row for the interactive and Other reports, with MRNs mapped and fixed, as
+ * Arrow IPC streams for the renderer's DuckDB, one from each worker holding encounters. Each
+ * report selects its encounter types from them.
  */
-export async function reportRows({
+export function reportRows({
   rootPath,
   rowOptions,
   onProgress,
@@ -420,156 +521,64 @@ export async function reportRows({
   rowOptions: ReportRowOptions;
   onProgress?: ProgressCallback;
   cacheStore?: EncounterCacheStore;
-}): Promise<Uint8Array> {
-  const encounters = await transform({
-    rootPath,
-    rawFields: REPORT_FIELDS,
-    onProgress,
-    cacheStore,
-  });
+}): Promise<Uint8Array[]> {
+  return exclusive(async () => {
+    const t0 = performance.now();
+    const fixes = readFixes(rootPath, true);
+    const { files, byWorker, parsed } = await syncEncounterFiles(rootPath, onProgress, cacheStore);
+    const t1 = performance.now();
 
-  const t0 = performance.now();
-  const options = {
-    mentalHealthInterventions: new Set(rowOptions.mentalHealthInterventions),
-    otherCategoryNames: rowOptions.otherCategoryNames,
-    socialWorkerName: usernameToName,
-  };
-  const rows = encounters.map((encounter) => encounterRow(encounter, options));
-  const t1 = performance.now();
-  const bytes = encodeBaseRows(rows);
-  log.debug(
-    `reportRows: rows=${Math.round(t1 - t0)}ms, arrow=${Math.round(performance.now() - t1)}ms (${(bytes.length / 1024 / 1024).toFixed(1)}MB, ${rows.length} rows)`,
-  );
-  return bytes;
+    onProgress?.({ phase: 'Transforming encounters', current: files.length, total: files.length });
+    const mrnMappings = await inferMrnMappings(files, byWorker, fixes);
+    const t2 = performance.now();
+
+    const chunks = (
+      await Promise.all(
+        byWorker.map((own, worker) =>
+          pool.call<Uint8Array | null>(worker, {
+            op: 'rows',
+            files: own,
+            fixes,
+            mrnMappings,
+            rowOptions,
+          }),
+        ),
+      )
+    ).filter((chunk): chunk is Uint8Array => chunk !== null);
+    // with no encounters, one empty chunk still gives the table its columns
+    if (!chunks.length) {
+      chunks.push(encodeBaseRows([]));
+    }
+
+    const megabytes = chunks.reduce((sum, chunk) => sum + chunk.length, 0) / 1024 / 1024;
+    log.debug(
+      `reportRows: load=${Math.round(t1 - t0)}ms, mrns=${Math.round(t2 - t1)}ms, rows=${Math.round(performance.now() - t2)}ms (workers ${pool.spread()}; ${megabytes.toFixed(1)}MB in ${chunks.length} chunks)`,
+    );
+    if (cacheStore) writeLater(cacheStore, parsed, files);
+    return chunks;
+  });
 }
 
-/**
- * Every encounters file's parsed, migrated encounters, in file order. Reads only the files that
- * changed since the last load; the rest come from the cache.
- */
-export async function loadEncounterFiles({
+/** Every encounter of one type, untransformed, in file order. */
+export function encountersOfType({
   rootPath,
-  onProgress,
+  encounterType,
   cacheStore,
 }: {
   rootPath: string;
-  onProgress?: ProgressCallback;
+  encounterType: string;
   cacheStore?: EncounterCacheStore;
-}): Promise<RawEncounter[][]> {
-  const tStart = performance.now();
-  const encounterFiles = await getEncounterFiles(rootPath);
-  const total = encounterFiles.length;
-
-  const tGlob = performance.now();
-
-  const CONCURRENCY = 10;
-
-  // Only files that changed since the last report load need copying and parsing
-  onProgress?.({ phase: 'Checking encounter files', current: 0, total });
-  const changedFiles: { file: string; mtimeMs: number; size: number }[] = [];
-  for (let i = 0; i < total; i += CONCURRENCY) {
-    const batch = encounterFiles.slice(i, i + CONCURRENCY);
-    await Promise.all(
-      batch.map(async (file) => {
-        const { mtimeMs, size } = await fs.promises.stat(file);
-
-        if (isCurrent(encounterFileCache.get(file), mtimeMs, size)) {
-          return;
-        }
-
-        const stored = await cacheStore?.read(file);
-        if (stored && isCurrent(stored, mtimeMs, size)) {
-          encounterFileCache.set(file, stored);
-        } else {
-          changedFiles.push({ file, mtimeMs, size });
-        }
-      }),
+}): Promise<RawEncounter[]> {
+  return exclusive(async () => {
+    const { files, byWorker, parsed } = await syncEncounterFiles(rootPath, undefined, cacheStore);
+    const json = await Promise.all(
+      byWorker.map((own, worker) =>
+        pool.call<string[]>(worker, { op: 'encounters', files: own, encounterType }),
+      ),
     );
-  }
-
-  for (const file of encounterFileCache.keys()) {
-    if (!encounterFiles.includes(file)) encounterFileCache.delete(file);
-  }
-
-  const tStat = performance.now();
-
-  // Copy encounter files to local temp directory first — reading from local disk
-  // is much faster than reading from a network drive (S:\), especially for 73+ files.
-  const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'tracking-tool-'));
-  const changed = changedFiles.length;
-  onProgress?.({ phase: 'Copying encounter files', current: 0, total: changed });
-  const localFiles: { file: string; username: string; localPath: string }[] = [];
-  for (let i = 0; i < changed; i += CONCURRENCY) {
-    const batch = changedFiles.slice(i, i + CONCURRENCY);
-    const results = await Promise.all(
-      batch.map(async ({ file }) => {
-        const username = usernameFromEncounterPath(file);
-        const localPath = path.join(tmpDir, `${username}.json`);
-        await fs.promises.copyFile(file, localPath);
-        return { file, username, localPath };
-      }),
+    if (cacheStore) writeLater(cacheStore, parsed, files);
+    return inFileOrder(files, byWorker, json).flatMap(
+      (text) => JSON.parse(text) as RawEncounter[],
     );
-    localFiles.push(...results);
-    onProgress?.({ phase: 'Copying encounter files', current: localFiles.length, total: changed });
-  }
-
-  const tCopy = performance.now();
-
-  // Read from local temp copies
-  onProgress?.({ phase: 'Reading encounter files', current: 0, total: changed });
-  const fileContents: { file: string; username: string; content: string }[] = [];
-  for (let i = 0; i < localFiles.length; i += CONCURRENCY) {
-    const batch = localFiles.slice(i, i + CONCURRENCY);
-    const results = await Promise.all(
-      batch.map(async ({ file, username, localPath }) => ({
-        file,
-        username,
-        content: await fs.promises.readFile(localPath, 'utf-8'),
-      })),
-    );
-    fileContents.push(...results);
-    onProgress?.({
-      phase: 'Reading encounter files',
-      current: fileContents.length,
-      total: changed,
-    });
-  }
-
-  const tRead = performance.now();
-
-  // Clean up temp directory (fire-and-forget)
-  fs.promises
-    .rm(tmpDir, { recursive: true })
-    .catch((err) => log.error('Failed to clean temp dir', err));
-
-  // Parse and migrate the changed files into the cache
-  for (let i = 0; i < fileContents.length; i++) {
-    const { file, username, content } = fileContents[i];
-    onProgress?.({ phase: `Processing ${username}`, current: i + 1, total: changed });
-
-    const rawDocs = parseNedbContent<RawEncounter>(content);
-    const encounters = applyMigrationsInMemory(rawDocs.filter((doc) => doc.encounterType));
-    for (const encounter of encounters) {
-      encounter.username = username;
-    }
-
-    const { mtimeMs, size } = changedFiles.find((changedFile) => changedFile.file === file)!;
-    const cached = { file, mtimeMs, size, encounters };
-    encounterFileCache.set(file, cached);
-    await cacheStore
-      ?.write(cached)
-      .catch((err) => log.error(`encounter cache: write failed (${(err as Error).name})`));
-  }
-
-  await cacheStore
-    ?.prune(encounterFiles)
-    .catch((err) => log.error(`encounter cache: prune failed (${(err as Error).name})`));
-
-  const files = encounterFiles.map((file) => encounterFileCache.get(file)!.encounters);
-  const tParse = performance.now();
-
-  log.debug(
-    `loadEncounterFiles: glob=${Math.round(tGlob - tStart)}ms (${total} files), stat=${Math.round(tStat - tGlob)}ms (${changed} changed), copy=${Math.round(tCopy - tStat)}ms, read=${Math.round(tRead - tCopy)}ms, parse+migrate=${Math.round(tParse - tRead)}ms`,
-  );
-  return files;
+  });
 }

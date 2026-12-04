@@ -23,7 +23,7 @@ const ENTRY = {
   file: '/share/alice/encounters.json',
   mtimeMs: 1000,
   size: 42,
-  encounters: [{ _id: 'e1', encounterType: 'patient', mrn: '1000001' }] as never[],
+  json: JSON.stringify([{ _id: 'e1', encounterType: 'patient', mrn: '1000001' }]),
 };
 
 let directory: string;
@@ -65,6 +65,19 @@ it('deletes an entry it cannot decrypt', async () => {
     await encryptedEncounterCacheStore(directory, testCipher()).read(ENTRY.file),
   ).toBeUndefined();
   expect(storedFiles()).toEqual([]);
+});
+
+it('reads an entry with no header line as missing', async () => {
+  const store = encryptedEncounterCacheStore(directory, testCipher());
+  await store.write(ENTRY);
+  const [name] = storedFiles();
+  const { json, ...header } = ENTRY;
+  fs.writeFileSync(
+    path.join(directory, name),
+    testCipher().encryptString(JSON.stringify({ ...header, encounters: JSON.parse(json) })),
+  );
+
+  expect(await store.read(ENTRY.file)).toBeUndefined();
 });
 
 it('prunes entries for encounter files that are gone', async () => {
