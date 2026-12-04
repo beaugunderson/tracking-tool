@@ -15,6 +15,7 @@ import {
 } from './encounter-table';
 import { categoryTalliesSql, type CategoryTally } from './category-order';
 import { Coordinator, DuckDBWASMConnector } from '@uwdata/mosaic-core';
+import { warmUpSql, warmUpStream } from './warm-up';
 import type { ReportProgress } from '../../../shared/transform';
 
 let databasePromise: Promise<duckdb.AsyncDuckDB> | undefined;
@@ -26,6 +27,19 @@ async function instantiate(): Promise<duckdb.AsyncDuckDB> {
   const worker = new Worker(bundle.mainWorker!);
   const db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), worker);
   await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+
+  const t0 = performance.now();
+  const connection = await db.connect();
+  try {
+    const { table, bytes } = warmUpStream();
+    await connection.insertArrowFromIPCStream(bytes, { name: table, create: true });
+    for (const sql of warmUpSql()) {
+      await connection.query(sql);
+    }
+  } finally {
+    await connection.close();
+  }
+  window.trackingTool.logDebug(`duckdb: warm-up=${Math.round(performance.now() - t0)}ms`);
   return db;
 }
 
