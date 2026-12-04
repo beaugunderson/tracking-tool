@@ -266,35 +266,33 @@ function readNedbFileDirect<T extends { _id?: string }>(filename: string): T[] {
   return parseNedbContent<T>(fs.readFileSync(filename, 'utf-8'));
 }
 
-/** Apply data migrations in memory (no NeDB queries needed). Idempotent. */
+/**
+ * Apply data migrations in memory (no NeDB queries needed). Idempotent. Changes the encounters
+ * themselves, which are freshly parsed: copying most of them costs more than the migrations.
+ */
 export function applyMigrationsInMemory(encounters: RawEncounter[]): RawEncounter[] {
   const now = new Date();
 
-  return encounters.map((encounter) => {
-    let result = encounter;
+  for (const encounter of encounters) {
+    if (encounter.encounterType === 'patient') {
+      encounter.goalsOfCare = deriveGoalsOfCare(encounter);
 
-    if (result.encounterType === 'patient') {
-      const goalsOfCare = deriveGoalsOfCare(result);
-      if (result.goalsOfCare !== goalsOfCare) {
-        result = { ...result, goalsOfCare };
-      }
-
-      const dateOfBirth = parseDate(result.dateOfBirth);
+      const dateOfBirth = parseDate(encounter.dateOfBirth);
       if (dateOfBirth && isAfter(dateOfBirth, now)) {
-        result = { ...result, dateOfBirth: formatDatabase(subYears(dateOfBirth, 100)) };
+        encounter.dateOfBirth = formatDatabase(subYears(dateOfBirth, 100));
       }
     }
 
     if (
-      (result.encounterType === 'patient' || result.encounterType === 'community') &&
-      result.externalSupportiveCare &&
-      !result.otherCommunityResources
+      (encounter.encounterType === 'patient' || encounter.encounterType === 'community') &&
+      encounter.externalSupportiveCare &&
+      !encounter.otherCommunityResources
     ) {
-      result = { ...result, otherCommunityResources: true };
+      encounter.otherCommunityResources = true;
     }
+  }
 
-    return result;
-  });
+  return encounters;
 }
 
 /**
