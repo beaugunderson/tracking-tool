@@ -1,22 +1,22 @@
 ---
-  extends:
-    - stylelint-config-standard
+extends:
+  - stylelint-config-standard
 
-  plugins:
-    - stylelint-declaration-block-no-ignored-properties
-    - stylelint-no-unsupported-browser-features
+plugins:
+  - stylelint-declaration-block-no-ignored-properties
+  - stylelint-no-unsupported-browser-features
 
-  rules:
-    color-named: never
-    declaration-block-no-redundant-longhand-properties: null
-    no-empty-source: null
-    no-descending-specificity:
-      - true
-      - severity: warning
-    plugin/declaration-block-no-ignored-properties: true
-    plugin/no-unsupported-browser-features:
-      - true
-      - browsers: ['Electron 33.0']
-        severity: warning
-    property-no-vendor-prefix: true
-    shorthand-property-no-redundant-values: null
+rules:
+  color-named: never
+  declaration-block-no-redundant-longhand-properties: null
+  no-empty-source: null
+  no-descending-specificity:
+    - true
+    - severity: warning
+  plugin/declaration-block-no-ignored-properties: true
+  plugin/no-unsupported-browser-features:
+    - true
+    - browsers: ['Electron 33.0']
+      severity: warning
+  property-no-vendor-prefix: true
+  shorthand-property-no-redundant-values: null
