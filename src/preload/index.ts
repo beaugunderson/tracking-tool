@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('trackingTool', {
 
   // Reporting
   reportTransform: (options: object) => ipcRenderer.invoke('reporting:transform', options),
+  reportRows: (options: object) => ipcRenderer.invoke('reporting:rows', options),
   saveOtherLocationDiagnostics: (knownLocations: string[]) =>
     ipcRenderer.invoke('diagnostics:saveOtherLocations', knownLocations),
   onReportProgress: (

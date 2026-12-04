@@ -15,7 +15,6 @@ import {
 } from './mosaic-charts';
 import {
   currentProviderView,
-  encounterRow,
   type EncounterRow,
   LEP_PATIENT,
   MAX_INTERVENTIONS_BUCKET,
@@ -25,7 +24,7 @@ import {
   TRANSPLANT_PATIENT,
 } from './encounter-table';
 import { format as d3Format } from 'd3';
-import { type DateRange, loadBaseRows, selectEncounters } from './duckdb';
+import { type DateRange, loadReportRows, selectEncounters } from './duckdb';
 import { type FilterStat, formatTotal, ReportStats, useTotals } from './ReportStats';
 import { format, parse, subYears } from 'date-fns';
 import { LOCATIONS } from '../options';
@@ -45,7 +44,6 @@ import {
   SCORE_NORMAL,
   SCORE_SEVERE,
 } from '../../../shared/transform';
-import { transform } from './load-encounters';
 import { usernameToName } from '../../../shared/usernames';
 
 const log = {
@@ -53,12 +51,14 @@ const log = {
   error: (...args: unknown[]) => window.trackingTool.logError(...args),
 };
 
-const MENTAL_HEALTH_INTERVENTION_SET = new Set(MENTAL_HEALTH_INTERVENTION_NAMES);
-
-const OTHER_FIELD_MAPPING = zipObject(
-  map(OTHER_ENCOUNTER_OPTIONS, 'fieldName') as string[],
-  map(OTHER_ENCOUNTER_OPTIONS, 'name') as string[],
-);
+/** What the main process needs from the forms to build the report's rows. */
+const ROW_OPTIONS = {
+  mentalHealthInterventions: MENTAL_HEALTH_INTERVENTION_NAMES,
+  otherCategoryNames: zipObject(
+    map(OTHER_ENCOUNTER_OPTIONS, 'fieldName') as string[],
+    map(OTHER_ENCOUNTER_OPTIONS, 'name') as string[],
+  ),
+};
 
 const PHQ_ORDER = [
   SCORE_SEVERE,
@@ -119,9 +119,10 @@ export enum ReportKind {
   OTHER = 1,
 }
 
+/** Each report's encounter types, as the encounter_type column names them. */
 const REPORT_ENCOUNTER_TYPES: Record<ReportKind, string[]> = {
-  [ReportKind.INTERACTIVE]: ['patient', 'community', 'staff'],
-  [ReportKind.OTHER]: ['other'],
+  [ReportKind.INTERACTIVE]: ['Patient', 'Community', 'Staff'],
+  [ReportKind.OTHER]: ['Other'],
 };
 
 interface ReportProps {
@@ -354,23 +355,11 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
     this.setState({ loadStartTime: Date.now() });
     try {
-      const encounters = await transform(
-        true,
-        true,
+      const dateRange = await loadReportRows(
+        REPORT_ENCOUNTER_TYPES[this.props.kind],
+        ROW_OPTIONS,
         (loadProgress) => this.setState({ loadProgress }),
-        { encounterTypes: REPORT_ENCOUNTER_TYPES[this.props.kind] },
       );
-      log.debug(`InteractiveReport: loaded ${encounters.length} encounters`);
-      const t0 = performance.now();
-      const rows = encounters.map((encounter) =>
-        encounterRow(encounter, {
-          mentalHealthInterventions: MENTAL_HEALTH_INTERVENTION_SET,
-          otherCategoryNames: OTHER_FIELD_MAPPING,
-          socialWorkerName: usernameToName,
-        }),
-      );
-      log.debug(`InteractiveReport: rows=${Math.round(performance.now() - t0)}ms`);
-      const dateRange = await loadBaseRows(rows);
       // componentDidUpdate selects the charts' encounters once the dates are in state
       this.setState({ dateRange, loadProgress: null, ...defaultDates(dateRange) });
     } catch (err) {
@@ -416,6 +405,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
         audience === ReportAudience.INDIVIDUAL && !includeEveryoneElse ? name : undefined,
       individualSocialWorker:
         audience === ReportAudience.INDIVIDUAL || forceIndividualView ? name : undefined,
+      encounterTypes: REPORT_ENCOUNTER_TYPES[this.props.kind],
     });
 
     const months = selected.months ? monthRange(...selected.months) : [];

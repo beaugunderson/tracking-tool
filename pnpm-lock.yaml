@@ -43,6 +43,9 @@ importers:
       '@uwdata/vgplot':
         specifier: 0.35.1
         version: 0.35.1
+      apache-arrow:
+        specifier: 17.0.0
+        version: 17.0.0
       async:
         specifier: ^3.2.2
         version: 3.2.6

@@ -11,6 +11,7 @@ import { describeOtherLocations } from '../shared/location-diagnostics';
 import { type EncounterSearch, searchCriteria } from './encounter-search';
 import { encryptedEncounterCacheStore } from './encounter-cache-store';
 import { REPORT_FIELDS } from '../shared/report-fields';
+import { type ReportRowOptions } from './reporting-service';
 
 log.info(`Tracking Tool v${app.getVersion()} starting`);
 
@@ -228,6 +229,31 @@ ipcMain.handle(
       `reporting:transform: JSON.stringify=${Math.round(performance.now() - t0)}ms (${(json.length / 1024 / 1024).toFixed(1)}MB, ${result.length} encounters)`,
     );
     return { version, json };
+  },
+);
+
+// The interactive and Other reports' rows as Arrow bytes, which cross IPC as one copy and load
+// straight into the renderer's DuckDB
+ipcMain.handle(
+  'reporting:rows',
+  async (
+    event,
+    { rowOptions, knownVersion }: { rowOptions: ReportRowOptions; knownVersion?: string },
+  ) => {
+    const rootPath = store.get('root-path') as string;
+    // Read before the load, so a file that changes during it makes the next load read again
+    const version = await reportingService.encounterDataVersion(rootPath);
+    if (version === knownVersion) {
+      return { version };
+    }
+
+    const bytes = await reportingService.reportRows({
+      rootPath,
+      rowOptions,
+      cacheStore: reportCacheStore(),
+      onProgress: (progress) => event.sender.send('reporting:progress', progress),
+    });
+    return { version, bytes };
   },
 );
 
