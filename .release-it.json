@@ -1,10 +1,7 @@
 {
   "github": {
     "release": true,
-    "assets": [
-      "dist/*.exe",
-      "dist/*-mac.dmg"
-    ],
+    "assets": ["dist/*.exe", "dist/*-mac.dmg"],
     "tokenRef": "RELEASE_IT_TOKEN"
   },
   "hooks": {

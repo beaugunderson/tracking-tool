@@ -6,7 +6,7 @@
 Root\
 
   tracking-tool-root.txt
-  
+
   user1\
     encounters.json
     backups\
