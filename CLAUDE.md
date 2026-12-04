@@ -35,7 +35,8 @@ Build output: `electron-vite build` → `out/main/`, `out/preload/`, `out/render
 
 ```
 pnpm dev            # dev mode (electron-vite dev)
-pnpm build          # tsc --noEmit + electron-vite build (production)
+pnpm typecheck      # renderer (tsconfig.json) + main/preload/shared (tsconfig.node.json)
+pnpm build          # typecheck + electron-vite build (production)
 pnpm test           # vitest tests
 pnpm eslint         # lint + fix
 pnpm dist-mac       # build + package macOS
