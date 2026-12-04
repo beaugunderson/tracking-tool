@@ -24,8 +24,10 @@ Renderer (React)  <-->  preload (contextBridge)  <-->  main process (ipcMain han
 - `src/preload/index.ts` - Exposes `window.trackingTool` via `contextBridge`
 - `src/main/ipc-handlers.ts` - All `ipcMain.handle()` registrations (DB, config, filesystem, dialog, clipboard, shell, logging)
 - `src/main/reporting-service.ts` - Reporting I/O pipeline (file copying, NeDB access, migrations) in main process
-  - `transform` keeps each `encounters.json`'s parsed encounters and re-copies a file only when its modification time or size changes; fixes are applied to copies, never the cached objects
-  - The cache also persists across restarts in `<userData>/report-cache/`, encrypted with `safeStorage` (`encounter-cache-store.ts`), since it holds every user's patient data; without encryption nothing is written
+  - Encounter worker threads (`encounter-pool.ts`, `encounter-shard.ts`, one per core but one, up to 8) parse, hold, transform and Arrow-encode the `encounters.json` files; main re-reads a file only when its modification time or size changes; fixes are applied to copies, never the held objects
+  - Workers are built with electron-vite's `?nodeWorker` import; Vitest aliases it to `encounter-worker-in-process.ts`. Worker errors carry only the error's name, since messages can quote patient data
+  - Report order is the sorted file order, rebuilt from each worker's share (`inFileOrder`); MRN inference runs in main between the workers' `mrnPairs` and `rows`/`transform` passes
+  - The parsed files also persist across restarts in `<userData>/report-cache/`, encrypted with `safeStorage` (`encounter-cache-store.ts`), since they hold every user's patient data; without encryption nothing is written. Entries are written after the report has its answer (`settleCacheWrites` in tests)
   - An encounter with several MRN fixes gets the one with the newest `createdAt`; NeDB rewrites `fixes.json` sorted by `_id` on every open, so file order means nothing
 - `src/renderer/src/electron-api.d.ts` - TypeScript declarations for `window.trackingTool`
 
@@ -51,7 +53,7 @@ pnpm dist-win       # package Windows (CI)
 - `src/renderer/src/main.tsx` - Entry point (renders App into #root)
 - `src/renderer/src/forms/` - Encounter forms: Patient, Community, Staff, Other (all use Formik + withFormik HOC)
 - `src/renderer/src/reporting/` - Reports: InteractiveReport (Mosaic charts), CrisisReport, DataAuditReport, GridReport, LinkMrnReport, SupervisoryReport, AnnualGoalReport
-  - The main process turns every encounter into a row (`src/shared/encounter-row.ts`, NULL where a value doesn't apply) and sends them as Arrow bytes (`src/shared/encounter-arrow.ts`); `duckdb.ts` inserts them into a base table once per data version
+  - The main process turns every encounter into a row (`src/shared/encounter-row.ts`, NULL where a value doesn't apply) and sends them as Arrow bytes (`src/shared/encounter-arrow.ts`), one stream per worker; `duckdb.ts` creates a table from each, behind one base view, once per data version
   - `encounter-table.ts` selects the `encounters` table from the base table in SQL for the report's controls and type, and defines one view per chart column; `category-order.ts` sizes bars in SQL; `mosaic-charts.ts` builds the charts; `ReportStats.tsx` computes the totals
   - Never publish a selection update while a chart's marks are still initializing (built but not yet drawn): the selection's update queue then waits forever and every chart freezes. `MosaicPlot` hands filters to a rebuilt chart only after its first draw
   - Charts over list columns (tests, interventions) use `listRowChart`: vgplot's `unnest` source option groups by the list instead of its values (uwdata/mosaic#1432; once fixed, `rowChart` with `unnest` can replace it)

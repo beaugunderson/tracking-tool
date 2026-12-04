@@ -2,20 +2,20 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import log from 'electron-log';
 import path from 'node:path';
-import { type RawEncounter } from '../shared/transform';
 
 /** One encounters.json's parsed, migrated encounters, valid while its mtime and size match. */
-export interface CachedEncounterFile {
+export interface StoredEncounterFile {
   file: string;
   mtimeMs: number;
   size: number;
-  encounters: RawEncounter[];
+  /** The encounters as JSON, which the encounter workers parse. */
+  json: string;
 }
 
-/** Where transform keeps parsed encounter files between app starts. */
+/** Where the encounter workers' parsed files are kept between app starts. */
 export interface EncounterCacheStore {
-  read(file: string): Promise<CachedEncounterFile | undefined>;
-  write(entry: CachedEncounterFile): Promise<void>;
+  read(file: string): Promise<StoredEncounterFile | undefined>;
+  write(entry: StoredEncounterFile): Promise<void>;
   /** Removes entries for encounter files that no longer exist. */
   prune(keep: string[]): Promise<void>;
 }
@@ -31,6 +31,9 @@ export interface Cipher {
  * Keeps each entry encrypted with the OS's per-user key (DPAPI on Windows, the keychain on
  * macOS), since entries hold every social worker's patient encounters. Without encryption it
  * stores nothing, and an entry that won't decrypt (another user's, or corrupt) is deleted.
+ *
+ * An entry is a JSON header line (file, mtimeMs, size), then the encounters' JSON, so reading one
+ * checks it without parsing the encounters.
  */
 export function encryptedEncounterCacheStore(
   directory: string,
@@ -48,10 +51,13 @@ export function encryptedEncounterCacheStore(
       }
 
       try {
-        const cached = JSON.parse(
-          cipher.decryptString(await fs.promises.readFile(entry)),
-        ) as CachedEncounterFile;
-        return cached.file === file ? cached : undefined;
+        const text = cipher.decryptString(await fs.promises.readFile(entry));
+        const newline = text.indexOf('\n');
+        if (newline === -1) {
+          return undefined;
+        }
+        const header = JSON.parse(text.slice(0, newline)) as Omit<StoredEncounterFile, 'json'>;
+        return header.file === file ? { ...header, json: text.slice(newline + 1) } : undefined;
       } catch (err) {
         log.warn(`encounter cache: discarding unreadable entry (${(err as Error).name})`);
         await fs.promises.rm(entry, { force: true });
@@ -59,15 +65,18 @@ export function encryptedEncounterCacheStore(
       }
     },
 
-    async write(cached) {
+    async write({ json, ...header }) {
       if (!cipher.isEncryptionAvailable()) {
         return;
       }
 
       await fs.promises.mkdir(directory, { recursive: true });
-      const entry = entryPath(cached.file);
+      const entry = entryPath(header.file);
       const partial = `${entry}.partial`;
-      await fs.promises.writeFile(partial, cipher.encryptString(JSON.stringify(cached)));
+      await fs.promises.writeFile(
+        partial,
+        cipher.encryptString(`${JSON.stringify(header)}\n${json}`),
+      );
       await fs.promises.rename(partial, entry);
     },
 

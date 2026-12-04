@@ -9,11 +9,16 @@ import {
   normalizeGlobPattern,
   openDataStore,
   reportRows,
-  transform,
+  settleCacheWrites,
+  transformJson,
   usernameFromEncounterPath,
 } from './reporting-service';
-import { type EncounterCacheStore } from './encounter-cache-store';
+import { type EncounterCacheStore, type StoredEncounterFile } from './encounter-cache-store';
 import { tableFromIPC } from 'apache-arrow';
+import { type TransformedEncounter } from '../shared/transform';
+
+const transform = async (options: Parameters<typeof transformJson>[0]) =>
+  JSON.parse(await transformJson(options)) as TransformedEncounter[];
 
 describe('transform fixes', () => {
   let rootPath: string;
@@ -49,6 +54,51 @@ describe('transform fixes', () => {
     const [encounter] = await transform({ rootPath, mapMrns: false });
     return encounter.mrn;
   }
+
+  it("keeps every user's encounters in file order across the workers", async () => {
+    const usernames = Array.from({ length: 12 }, (_, i) => `user${String(i).padStart(2, '0')}`);
+    for (const [i, username] of usernames.entries()) {
+      fs.mkdirSync(path.join(rootPath, username));
+      fs.writeFileSync(
+        path.join(rootPath, username, 'encounters.json'),
+        [1, 2]
+          .map((n) =>
+            JSON.stringify({
+              _id: `${username}x${n}`,
+              encounterType: 'other',
+              encounterDate: `2026-01-${String(i + 1).padStart(2, '0')}`,
+            }),
+          )
+          .join('\n'),
+      );
+    }
+
+    const ids = (await transform({ rootPath, mapMrns: false })).map((encounter) => encounter._id);
+    const expected = [
+      'e1',
+      ...usernames.flatMap((username) => [`${username}x1`, `${username}x2`]),
+    ];
+
+    expect(ids).toEqual(expected);
+  });
+
+  it('maps MRNs across users, whichever workers hold them', async () => {
+    fs.mkdirSync(path.join(rootPath, 'bob'));
+    fs.writeFileSync(
+      path.join(rootPath, 'bob', 'encounters.json'),
+      `${JSON.stringify({
+        _id: 'b1',
+        encounterType: 'patient',
+        encounterDate: '2026-11-19',
+        mrn: '1000001',
+        providenceMrn: '60000001',
+      })}\n`,
+    );
+
+    const alice = (await transform({ rootPath })).find((encounter) => encounter._id === 'e1');
+
+    expect(alice?.providenceMrn).toBe('60000001');
+  });
 
   it('changes the data version when an encounters file or the fixes file changes', async () => {
     writeFixes([]);
@@ -121,17 +171,17 @@ describe('transform fixes', () => {
     const mtime = new Date('2026-11-18T12:00:00Z');
     fs.utimesSync(file, mtime, mtime);
 
-    // round-trips through JSON, as the encrypted store does
-    const stored = new Map<string, string>();
+    const stored = new Map<string, StoredEncounterFile>();
     const cacheStore: EncounterCacheStore = {
-      read: async (key) => (stored.has(key) ? JSON.parse(stored.get(key)!) : undefined),
+      read: async (key) => stored.get(key),
       write: async (entry) => {
-        stored.set(entry.file, JSON.stringify(entry));
+        stored.set(entry.file, entry);
       },
       prune: async () => {},
     };
 
     const cold = await transform({ rootPath, mapMrns: false, cacheStore });
+    await settleCacheWrites();
     forgetCachedEncounters();
     // same size and modification time, different contents: only a store hit returns the old MRN
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('1000001', '1000009'));
@@ -171,20 +221,17 @@ describe('transform fixes', () => {
     );
     writeFixes([{ _id: 'f1', uniqueId: 'alice-e1', mrn: '1000002' }]);
 
-    const table = tableFromIPC(
-      await reportRows({
-        rootPath,
-        rowOptions: { mentalHealthInterventions: ['ACT'], otherCategoryNames: {} },
-      }),
-    );
+    const chunks = await reportRows({
+      rootPath,
+      rowOptions: { mentalHealthInterventions: ['ACT'], otherCategoryNames: {} },
+    });
+    const rows = chunks.flatMap((chunk) => tableFromIPC(chunk).toArray());
 
-    expect(table.toArray().map((row) => [row.encounter_type, row.mrn, row.social_worker])).toEqual(
-      [
-        ['Patient', '1000002', 'alice'],
-        ['Other', null, 'alice'],
-        ['Staff', null, 'alice'],
-      ],
-    );
+    expect(rows.map((row) => [row.encounter_type, row.mrn, row.social_worker])).toEqual([
+      ['Patient', '1000002', 'alice'],
+      ['Other', null, 'alice'],
+      ['Staff', null, 'alice'],
+    ]);
   });
 });
 

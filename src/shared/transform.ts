@@ -171,7 +171,7 @@ const INTERVENTION_POSITIONS = new Map(
 );
 const VALID_ENCOUNTER_TYPES = new Set(['community', 'patient', 'other', 'staff']);
 
-type MrnMapping = { [mrn: string]: string } | undefined;
+export type MrnMapping = { [mrn: string]: string } | undefined;
 
 /**
  * Parsed dates by their source string, shared across one batch of encounters: a report has a
@@ -348,7 +348,9 @@ export function transformEncounter(
   return result;
 }
 
-export function inferMrns(encounters: RawEncounter[]): [MrnMapping, MrnMapping] {
+export function inferMrns(
+  encounters: readonly Pick<RawEncounter, 'mrn' | 'providenceMrn'>[],
+): [MrnMapping, MrnMapping] {
   const providenceMapping: MrnMapping = {};
   const swedishMapping: MrnMapping = {};
 
@@ -413,12 +415,18 @@ export function transformEncounters(
   mapMrns = true,
   log?: (message: string) => void,
   {
+    dateMemo = createDateMemo(),
     encounterTypes,
+    mrnMappings,
     rawFields,
     reportedInterventionsOnly = false,
   }: {
+    /** Parsed dates to share with other batches; a fresh memo when omitted. */
+    dateMemo?: DateMemo;
     /** Every type when omitted. */
     encounterTypes?: readonly string[];
+    /** Providence and Swedish MRN mappings already inferred, used in place of inferring them. */
+    mrnMappings?: readonly [MrnMapping, MrnMapping];
     /** The encounters' own fields to keep; all when omitted. */
     rawFields?: ReadonlySet<string>;
     /** Only the encounters the Intervention Report lists. */
@@ -430,7 +438,9 @@ export function transformEncounters(
   let providenceMapping: MrnMapping;
   let swedishMapping: MrnMapping;
 
-  if (mapMrns) {
+  if (mrnMappings) {
+    [providenceMapping, swedishMapping] = mrnMappings;
+  } else if (mapMrns) {
     const patientEncounters = encounters.filter(
       (encounter) => encounter.encounterType === 'patient',
     );
@@ -450,7 +460,6 @@ export function transformEncounters(
 
   const t2 = performance.now();
 
-  const dateMemo = createDateMemo();
   const result = filtered.map((encounter) =>
     transformEncounter(encounter, providenceMapping, swedishMapping, dateMemo, rawFields),
   );

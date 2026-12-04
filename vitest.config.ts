@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   plugins: [react()],
@@ -18,6 +19,17 @@ export default defineConfig({
       {
         // Main process and shared tests run in Node (no jsdom, no renderer setup)
         extends: true,
+        resolve: {
+          // electron-vite builds the worker; tests run its shard on their own thread
+          alias: [
+            {
+              find: './encounter-worker?nodeWorker',
+              replacement: fileURLToPath(
+                new URL('./src/main/encounter-worker-in-process.ts', import.meta.url),
+              ),
+            },
+          ],
+        },
         test: {
           name: 'node',
           environment: 'node',
