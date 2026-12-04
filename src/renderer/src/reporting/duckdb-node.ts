@@ -3,13 +3,16 @@
  * same way the report loads them in the renderer.
  */
 import * as duckdb from '@duckdb/duckdb-wasm/blocking';
-import { type Connector, Coordinator } from '@uwdata/mosaic-core';
 import {
+  ALL_ENCOUNTERS,
+  type BaseRow,
+  createBaseTableSql,
   createChartViewsSql,
-  createEncounterTableSql,
-  type EncounterRow,
+  type EncounterSelection,
   replaceEncounterTable,
+  selectEncountersSql,
 } from './encounter-table';
+import { type Connector, Coordinator } from '@uwdata/mosaic-core';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
@@ -80,12 +83,16 @@ async function instantiate() {
   return db;
 }
 
-export async function encounterDatabase(rows: EncounterRow[]): Promise<TestDatabase> {
+export async function encounterDatabase(
+  rows: BaseRow[],
+  selection: EncounterSelection = ALL_ENCOUNTERS,
+): Promise<TestDatabase> {
   const db = await createDatabase();
   const connection = db.connect();
   const file = nextFile();
   db.registerFileText(file, JSON.stringify(rows));
-  connection.query(createEncounterTableSql(file));
+  connection.query(createBaseTableSql(file));
+  connection.query(selectEncountersSql(selection));
   connection.query(createChartViewsSql());
   db.dropFile(file);
 
@@ -104,7 +111,7 @@ export async function encounterDatabase(rows: EncounterRow[]): Promise<TestDatab
 export interface TestCoordinator {
   coordinator: Coordinator;
   /** Replaces the encounters table with `rows` the way the report does. */
-  load(rows: EncounterRow[]): Promise<void>;
+  load(rows: BaseRow[], selection?: EncounterSelection): Promise<void>;
 }
 
 /** A Mosaic coordinator over a Node DuckDB, for exercising chart queries and selections. */
@@ -124,10 +131,11 @@ export async function encounterCoordinator(): Promise<TestCoordinator> {
 
   return {
     coordinator,
-    async load(rows) {
+    async load(rows, selection = ALL_ENCOUNTERS) {
       const file = nextFile();
       db.registerFileText(file, JSON.stringify(rows));
-      await replaceEncounterTable(coordinator, file);
+      await coordinator.exec(createBaseTableSql(file));
+      await replaceEncounterTable(coordinator, selection);
       db.dropFile(file);
     },
   };

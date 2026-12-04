@@ -25,17 +25,16 @@ import {
   TRANSPLANT_PATIENT,
 } from './encounter-table';
 import { format as d3Format } from 'd3';
+import { type DateRange, loadBaseRows, selectEncounters } from './duckdb';
 import { type FilterStat, formatTotal, ReportStats, useTotals } from './ReportStats';
 import { format, parse, subYears } from 'date-fns';
-import { loadEncounterRows } from './duckdb';
 import { LOCATIONS } from '../options';
-import { map, maxBy, minBy, zipObject } from 'lodash';
+import { map, zipObject } from 'lodash';
 import { MENTAL_HEALTH_INTERVENTION_NAMES } from '../patient-interventions';
 import { monthRange, monthTitle } from './month-axis';
 import { MosaicPlot, type VgApi } from './MosaicPlot';
 import { OTHER_ENCOUNTER_OPTIONS } from '../forms/OtherEncounterForm';
 import { PageLoader } from '../components/PageLoader';
-import { reportEncounters } from './report-encounters';
 import {
   type ReportProgress,
   SCORE_DECLINED,
@@ -45,7 +44,6 @@ import {
   SCORE_MODERATELY_SEVERE,
   SCORE_NORMAL,
   SCORE_SEVERE,
-  type TransformedEncounter,
 } from '../../../shared/transform';
 import { transform } from './load-encounters';
 import { usernameToName } from '../../../shared/usernames';
@@ -135,7 +133,8 @@ interface ReportProps {
 interface ReportState {
   dateFrom: string;
   dateTo: string;
-  encounters?: TransformedEncounter[];
+  /** The loaded encounters' dates; set once they're in DuckDB's base table. */
+  dateRange?: DateRange;
   filterDocumentationTasks: boolean;
   forceIndividualView: boolean;
   /** For individual users: show everyone's encounters, not just their own. */
@@ -182,7 +181,7 @@ const TIME_MEASURES: [Measure, string][] = [
 /** Whether going from `before` to `after` changes which encounters are loaded into the charts. */
 function needsReload(before: ReportState, after: ReportState) {
   return Boolean(
-    after.encounters !== before.encounters ||
+    after.dateRange !== before.dateRange ||
     after.hideDocumentationAndCareCoordination !== before.hideDocumentationAndCareCoordination ||
     after.filterDocumentationTasks !== before.filterDocumentationTasks ||
     after.forceIndividualView !== before.forceIndividualView ||
@@ -199,25 +198,8 @@ function measureName(measure: Measure) {
 
 const YEARS_SHOWN_BY_DEFAULT = 5;
 
-/** The first and last encounter dates, as 'yyyy-MM-dd'. */
-function encounterDateRange(encounters: TransformedEncounter[]) {
-  const first = minBy(encounters, (encounter) => encounter.parsedEncounterDate.getTime());
-  const last = maxBy(encounters, (encounter) => encounter.parsedEncounterDate.getTime());
-
-  if (!first || !last) {
-    return { first: '', last: '' };
-  }
-
-  return {
-    first: format(first.parsedEncounterDate, 'yyyy-MM-dd'),
-    last: format(last.parsedEncounterDate, 'yyyy-MM-dd'),
-  };
-}
-
 /** The last five years of data; "All dates" widens it to everything. */
-export function defaultDates(encounters: TransformedEncounter[]) {
-  const { first, last } = encounterDateRange(encounters);
-
+export function defaultDates({ first, last }: DateRange) {
   if (!first || !last) {
     return { dateFrom: '', dateTo: '' };
   }
@@ -311,7 +293,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
   handleReset = () => {
     const { state } = this;
     const defaults = {
-      ...defaultDates(state.encounters ?? []),
+      ...defaultDates(state.dateRange ?? { first: '', last: '' }),
       currentProvidersOnly: false,
       providerColumn: 'doctor' as ProviderColumn,
       englishProficiencyOnly: false,
@@ -360,7 +342,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
   /** Shows every encounter's date instead of the default recent range. */
   handleAllDates = () => {
-    const { first, last } = encounterDateRange(this.state.encounters ?? []);
+    const { first, last } = this.state.dateRange ?? { first: '', last: '' };
     this.setState({ dateFrom: first, dateTo: last });
   };
 
@@ -379,8 +361,18 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
         { encounterTypes: REPORT_ENCOUNTER_TYPES[this.props.kind] },
       );
       log.debug(`InteractiveReport: loaded ${encounters.length} encounters`);
-      // componentDidUpdate loads the charts once the encounters and dates are in state
-      this.setState({ encounters, loadProgress: null, ...defaultDates(encounters) });
+      const t0 = performance.now();
+      const rows = encounters.map((encounter) =>
+        encounterRow(encounter, {
+          mentalHealthInterventions: MENTAL_HEALTH_INTERVENTION_SET,
+          otherCategoryNames: OTHER_FIELD_MAPPING,
+          socialWorkerName: usernameToName,
+        }),
+      );
+      log.debug(`InteractiveReport: rows=${Math.round(performance.now() - t0)}ms`);
+      const dateRange = await loadBaseRows(rows);
+      // componentDidUpdate selects the charts' encounters once the dates are in state
+      this.setState({ dateRange, loadProgress: null, ...defaultDates(dateRange) });
     } catch (err) {
       this.setState({ loadError: err instanceof Error ? err.message : String(err) });
     }
@@ -396,56 +388,38 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     }
   }
 
-  /** Loads the encounters that pass the top-row controls into DuckDB and redraws the charts. */
+  /** Selects the encounters that pass the top-row controls and redraws the charts. */
   async loadCharts() {
     const { audience, username } = this.props;
     const {
       dateFrom,
+      dateRange,
       dateTo,
-      encounters,
       filterDocumentationTasks,
       forceIndividualView,
       hideDocumentationAndCareCoordination,
       includeEveryoneElse,
     } = this.state;
 
-    if (!encounters) {
+    if (!dateRange) {
       return;
     }
 
-    const t0 = performance.now();
-    const filteredEncounters = reportEncounters(encounters, {
+    // by name, since one person can have two usernames
+    const name = usernameToName(username);
+    const selected = await selectEncounters({
       dateFrom,
       dateTo,
       filterDocumentationTasks,
-      onlyUsername:
-        audience === ReportAudience.INDIVIDUAL && !includeEveryoneElse ? username : undefined,
-      encounterTypes: REPORT_ENCOUNTER_TYPES[this.props.kind],
+      hideDocumentationAndCareCoordination,
+      onlySocialWorker:
+        audience === ReportAudience.INDIVIDUAL && !includeEveryoneElse ? name : undefined,
+      individualSocialWorker:
+        audience === ReportAudience.INDIVIDUAL || forceIndividualView ? name : undefined,
     });
 
-    const rows = filteredEncounters.map((encounter) =>
-      encounterRow(encounter, {
-        mentalHealthInterventions: MENTAL_HEALTH_INTERVENTION_SET,
-        otherCategoryNames: OTHER_FIELD_MAPPING,
-        socialWorkerName: usernameToName,
-        individualUsername:
-          audience === ReportAudience.INDIVIDUAL || forceIndividualView ? username : undefined,
-        hideDocumentationAndCareCoordination,
-      }),
-    );
-
-    const tRows = performance.now();
-    await loadEncounterRows(rows);
-    const tLoad = performance.now();
-
-    const monthKeys = rows.map((row) => row.month as string).sort();
-    const months =
-      monthKeys.length > 0 ? monthRange(monthKeys[0], monthKeys[monthKeys.length - 1]) : [];
-    const orders = categoryOrders(rows);
-
-    log.debug(
-      `InteractiveReport: filter+rows=${Math.round(tRows - t0)}ms, duckdb=${Math.round(tLoad - tRows)}ms, months+orders=${Math.round(performance.now() - tLoad)}ms (${rows.length} rows)`,
-    );
+    const months = selected.months ? monthRange(...selected.months) : [];
+    const orders = categoryOrders(selected.tallies);
 
     this.resetFilters();
     this.setState((state) => ({
@@ -614,14 +588,14 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     const {
       dateFrom,
       dateTo,
-      encounters,
+      dateRange,
       filterDocumentationTasks,
       forceIndividualView,
       hideSocialWorkers,
       version,
     } = this.state;
 
-    if (!encounters) {
+    if (!dateRange) {
       return (
         <PageLoader
           error={this.state.loadError}

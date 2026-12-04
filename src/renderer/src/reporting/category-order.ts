@@ -1,16 +1,41 @@
-import type { EncounterRow } from './encounter-table';
+import { ENCOUNTER_COLUMNS, ENCOUNTER_TABLE, type EncounterRow } from './encounter-table';
 import type { Measure } from './mosaic-charts';
 
 /** Each column's categories, largest first by each measure. */
 export type CategoryOrders = Partial<Record<keyof EncounterRow, Record<Measure, string[]>>>;
 
 // Columns no chart draws as categories; mrn alone has a category per patient
-const NOT_CATEGORIES = new Set<keyof EncounterRow>(['mrn', 'encounter_date', 'minutes', 'hours']);
+const NOT_CATEGORIES = new Set<string>(['mrn', 'encounter_date', 'minutes', 'hours']);
 
-interface Tally {
+/** One category's size by each measure, as categoryTalliesSql returns it. */
+export interface CategoryTally {
+  column: string;
+  category: string;
   encounters: number;
   hours: number;
-  patients: Set<string>;
+  patients: number;
+}
+
+/**
+ * SQL that sizes every category of every column of the encounters table. A list column counts
+ * each of its values once per encounter's list.
+ */
+export function categoryTalliesSql(): string {
+  return Object.entries(ENCOUNTER_COLUMNS)
+    .filter(([column]) => !NOT_CATEGORIES.has(column))
+    .map(([column, type]) => {
+      const source = type.endsWith('[]')
+        ? `(SELECT unnest(${column}) AS item, hours, mrn FROM ${ENCOUNTER_TABLE})`
+        : `(SELECT ${column} AS item, hours, mrn FROM ${ENCOUNTER_TABLE})`;
+
+      return (
+        `SELECT '${column}' AS "column", item::VARCHAR AS category, ` +
+        'count(*)::INTEGER AS encounters, sum(hours)::DOUBLE AS hours, ' +
+        'count(DISTINCT mrn)::INTEGER AS patients ' +
+        `FROM ${source} WHERE item IS NOT NULL GROUP BY item`
+      );
+    })
+    .join('\nUNION ALL\n');
 }
 
 /**
@@ -19,58 +44,32 @@ interface Tally {
  * A category with no patients is left out of the patients order, as the patient charts leave out
  * encounters without an MRN.
  */
-export function categoryOrders(rows: EncounterRow[]): CategoryOrders {
-  const tallies = new Map<keyof EncounterRow, Map<string, Tally>>();
+export function categoryOrders(tallies: CategoryTally[]): CategoryOrders {
+  const byColumn = new Map<string, CategoryTally[]>();
 
-  for (const row of rows) {
-    for (const [column, value] of Object.entries(row) as [keyof EncounterRow, unknown][]) {
-      if (NOT_CATEGORIES.has(column)) {
-        continue;
-      }
+  for (const tally of tallies) {
+    const column = byColumn.get(tally.column);
 
-      let columnTallies = tallies.get(column);
-
-      if (!columnTallies) {
-        columnTallies = new Map();
-        tallies.set(column, columnTallies);
-      }
-
-      for (const item of Array.isArray(value) ? value : [value]) {
-        if (item === null) {
-          continue;
-        }
-
-        const category = String(item);
-        let tally = columnTallies.get(category);
-
-        if (!tally) {
-          tally = { encounters: 0, hours: 0, patients: new Set() };
-          columnTallies.set(category, tally);
-        }
-
-        tally.encounters += 1;
-        tally.hours += row.hours ?? 0;
-
-        if (row.mrn !== null) {
-          tally.patients.add(row.mrn);
-        }
-      }
+    if (column) {
+      column.push(tally);
+    } else {
+      byColumn.set(tally.column, [tally]);
     }
   }
 
-  const largestFirst = (columnTallies: Map<string, Tally>, size: (tally: Tally) => number) =>
-    [...columnTallies]
-      .filter(([, tally]) => size(tally) > 0)
-      .sort(([nameA, a], [nameB, b]) => size(b) - size(a) || nameA.localeCompare(nameB))
-      .map(([category]) => category);
+  const largestFirst = (column: CategoryTally[], measure: Measure) =>
+    column
+      .filter((tally) => tally[measure] > 0)
+      .sort((a, b) => b[measure] - a[measure] || a.category.localeCompare(b.category))
+      .map((tally) => tally.category);
 
   return Object.fromEntries(
-    [...tallies].map(([column, columnTallies]) => [
+    [...byColumn].map(([column, columnTallies]) => [
       column,
       {
-        encounters: largestFirst(columnTallies, (tally) => tally.encounters),
-        hours: largestFirst(columnTallies, (tally) => tally.hours),
-        patients: largestFirst(columnTallies, (tally) => tally.patients.size),
+        encounters: largestFirst(columnTallies, 'encounters'),
+        hours: largestFirst(columnTallies, 'hours'),
+        patients: largestFirst(columnTallies, 'patients'),
       },
     ]),
   );

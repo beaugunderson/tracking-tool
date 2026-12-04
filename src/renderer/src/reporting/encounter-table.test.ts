@@ -1,9 +1,13 @@
 import {
+  ALL_ENCOUNTERS,
+  type BaseRow,
   chartView,
   currentProviderView,
   ENCOUNTER_COLUMNS,
   encounterRow,
   type EncounterRowOptions,
+  type EncounterSelection,
+  EVERYONE_ELSE,
   patientView,
   type ProviderColumn,
 } from './encounter-table';
@@ -11,6 +15,7 @@ import { encounterDatabase, startDatabase } from './duckdb-node';
 
 beforeAll(startDatabase);
 import { MENTAL_HEALTH_INTERVENTION_NAMES } from '../patient-interventions';
+import { omit } from 'lodash';
 import { OTHER_ENCOUNTER_OPTIONS } from '../forms/OtherEncounterForm';
 import { type RawEncounter, transformEncounter } from '../../../shared/transform';
 
@@ -151,20 +156,97 @@ it('uses NULL for a missing MRN instead of a placeholder', () => {
   expect(row(patient({ mrn: '', providenceMrn: '6001' })).mrn).toBe('6001');
 });
 
-it('drops Documentation and Care Coordination when asked', () => {
-  const result = row(patient(), { hideDocumentationAndCareCoordination: true });
-  expect(result.interventions).toEqual(['PHQ', 'Intervention techniques']);
+it('marks documentation-only encounters', () => {
+  expect(
+    row(patient({ act: false, careCoordination: false, phq: false })).documentation_only,
+  ).toBe(true);
+  expect(row(patient()).documentation_only).toBe(false);
 });
 
-it('groups everyone but the individual as "Everyone else"', () => {
-  expect(row(patient(), { individualUsername: 'alice' }).social_worker).toBe('ALICE');
-  expect(row(other(), { individualUsername: 'alice' }).social_worker).toBe('Everyone else');
-});
+describe('selecting encounters', () => {
+  const select = async (rows: BaseRow[], selection: Partial<EncounterSelection>, sql: string) =>
+    (await encounterDatabase(rows, { ...ALL_ENCOUNTERS, ...selection })).query(sql);
 
-it("keeps the individual's encounters under another username of theirs", () => {
-  // alice and bob are one person
-  const options = { socialWorkerName: () => 'Alice Bob', individualUsername: 'alice' };
-  expect(row(other(), options).social_worker).toBe('Alice Bob');
+  it('keeps encounters inside the date range, inclusive', async () => {
+    const rows = ['2026-10-31', '2026-11-01', '2026-11-30', '2026-12-01'].map((date, i) =>
+      row(patient({ _id: String(i), encounterDate: date })),
+    );
+
+    expect(
+      await select(
+        rows,
+        { dateFrom: '2026-11-01', dateTo: '2026-11-30' },
+        "SELECT strftime(encounter_date, '%Y-%m-%d') AS date FROM encounters ORDER BY 1",
+      ),
+    ).toEqual([{ date: '2026-11-01' }, { date: '2026-11-30' }]);
+  });
+
+  it("keeps only one social worker's encounters", async () => {
+    const rows = [row(patient({ username: 'alice' })), row(other({ username: 'bob' }))];
+
+    expect(
+      await select(rows, { onlySocialWorker: 'ALICE' }, 'SELECT social_worker FROM encounters'),
+    ).toEqual([{ social_worker: 'ALICE' }]);
+  });
+
+  it('groups everyone but the individual as "Everyone else"', async () => {
+    const rows = [row(patient({ username: 'alice' })), row(other({ username: 'bob' }))];
+
+    expect(
+      await select(
+        rows,
+        { individualSocialWorker: 'ALICE' },
+        'SELECT social_worker FROM encounters ORDER BY 1',
+      ),
+    ).toEqual([{ social_worker: 'ALICE' }, { social_worker: EVERYONE_ELSE }]);
+  });
+
+  it("keeps the individual's encounters under another username of theirs", async () => {
+    // alice and bob are one person
+    const sameName = { socialWorkerName: () => 'Alice Bob' };
+    const rows = [row(patient({ username: 'alice' }), sameName), row(other(), sameName)];
+
+    expect(
+      await select(
+        rows,
+        { individualSocialWorker: 'Alice Bob' },
+        'SELECT DISTINCT social_worker FROM encounters',
+      ),
+    ).toEqual([{ social_worker: 'Alice Bob' }]);
+  });
+
+  it('drops Documentation and Care Coordination from the interventions when asked', async () => {
+    expect(
+      await select(
+        [row(patient())],
+        { hideDocumentationAndCareCoordination: true },
+        'SELECT interventions, intervention_count FROM encounters',
+      ),
+    ).toEqual([{ interventions: ['PHQ', 'Intervention techniques'], intervention_count: 4 }]);
+  });
+
+  it('drops documentation-only encounters and Documentation from the rest, recounting', async () => {
+    const rows = [
+      row(patient({ _id: '1', act: false, careCoordination: false, phq: false })),
+      row(patient({ _id: '2', act: false, phq: false })),
+    ];
+
+    expect(
+      await select(
+        rows,
+        { filterDocumentationTasks: true },
+        'SELECT interventions, intervention_count, interventions_bucket FROM encounters',
+      ),
+    ).toEqual([
+      { interventions: ['Care Coordination'], intervention_count: 1, interventions_bucket: 1 },
+    ]);
+  });
+
+  it('keeps every encounter as it was without a selection', async () => {
+    const rows = [row(patient()), row(other())];
+
+    expect(await select(rows, {}, 'SELECT count(*) AS n FROM encounters')).toEqual([{ n: 2 }]);
+  });
 });
 
 it('counts each patient once, leaving out encounters without an MRN', async () => {
@@ -309,5 +391,6 @@ it('loads rows into a table of the declared column types and values', async () =
     `SELECT * REPLACE (strftime(encounter_date, '%Y-%m-%d') AS encounter_date)
      FROM encounters ORDER BY encounter_date`,
   );
-  expect(loaded).toEqual(rows);
+  // the base table's selection column stays behind
+  expect(loaded).toEqual(rows.map((each) => omit(each, 'documentation_only')));
 });
