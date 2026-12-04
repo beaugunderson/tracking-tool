@@ -41,13 +41,42 @@ export function parseDate(date: string): Date | null {
   const key = `${new Date().getFullYear()}\u0000${date}`;
   let time = parsedTimes.get(key);
   if (time === undefined) {
-    time = parseDateUncached(date)?.getTime() ?? null;
+    time = (fourDigitYearDate(date) ?? parseDateByFormats(date))?.getTime() ?? null;
     parsedTimes.set(key, time);
   }
   return time === null ? null : new Date(time);
 }
 
-function parseDateUncached(date: string): Date | null {
+const RE_MONTH_DAY_YEAR = /^(\d{1,2})([/-])(\d{1,2})\2(\d{4})$/;
+const RE_YEAR_MONTH_DAY = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
+
+/**
+ * The date of an M/D/YYYY, M-D-YYYY or YYYY-M-D text whose month and day exist in its year,
+ * which is what the formats read it as; undefined for anything else, which they decide.
+ */
+function fourDigitYearDate(date: string): Date | undefined {
+  const trimmed = date ? date.trim() : '';
+  let year: number;
+  let month: number;
+  let day: number;
+
+  const monthDayYear = RE_MONTH_DAY_YEAR.exec(trimmed);
+  if (monthDayYear) {
+    [month, day, year] = [monthDayYear[1], monthDayYear[3], monthDayYear[4]].map(Number);
+  } else {
+    const yearMonthDay = RE_YEAR_MONTH_DAY.exec(trimmed);
+    if (!yearMonthDay) return undefined;
+    [year, month, day] = [yearMonthDay[1], yearMonthDay[2], yearMonthDay[3]].map(Number);
+  }
+
+  // years below 100 would read as 19xx in Date's constructor
+  if (year < 1000) return undefined;
+  const parsed = new Date(year, month - 1, day);
+  return parsed.getMonth() === month - 1 && parsed.getDate() === day ? parsed : undefined;
+}
+
+/** Parses with each format in turn: the dates `parseDate` reads. */
+export function parseDateByFormats(date: string): Date | null {
   const trimmed = date ? date.trim() : '';
   if (!trimmed) return null;
 

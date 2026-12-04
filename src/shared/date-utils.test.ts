@@ -1,7 +1,53 @@
-import { ageInYears, formatDatabase, formatDisplay, parseDate } from './date-utils';
-import { differenceInYears } from 'date-fns';
+import {
+  ageInYears,
+  formatDatabase,
+  formatDisplay,
+  parseDate,
+  parseDateByFormats,
+} from './date-utils';
+import { differenceInYears, parse } from 'date-fns';
+
+vi.mock('date-fns', async (importOriginal) => {
+  const dateFns = await importOriginal<typeof import('date-fns')>();
+  return { ...dateFns, parse: vi.fn(dateFns.parse) };
+});
 
 describe('parseDate', () => {
+  it('reads M/D/YYYY and YYYY-M-D dates without trying date-fns formats', () => {
+    vi.mocked(parse).mockClear();
+
+    expect(formatDatabase(parseDate('3/9/1961')!)).toBe('1961-03-09');
+    expect(formatDatabase(parseDate('03-09-1962')!)).toBe('1962-03-09');
+    expect(formatDatabase(parseDate('1963-03-09')!)).toBe('1963-03-09');
+    expect(parse).not.toHaveBeenCalled();
+  });
+
+  it('reads every four-digit-year date as trying each date-fns format does', () => {
+    const years = [1000, 1899, 1900, 1904, 1999, 2000, 2024, 2025, 2026, 2099, 2100, 2999];
+    const parts = (n: number) => [String(n), String(n).padStart(2, '0')];
+    const texts: string[] = [];
+
+    for (const year of years) {
+      for (let month = 0; month <= 13; month += 1) {
+        for (let day = 0; day <= 32; day += 1) {
+          for (const m of parts(month)) {
+            for (const d of parts(day)) {
+              texts.push(`${m}/${d}/${year}`, `${m}-${d}-${year}`, `${year}-${m}-${d}`);
+            }
+          }
+        }
+      }
+    }
+    // every year's February 29th, leap or not
+    for (let year = 1000; year <= 2999; year += 1) {
+      texts.push(`2/29/${year}`, `${year}-02-29`);
+    }
+
+    const times = (parser: (text: string) => Date | null) =>
+      texts.map((text) => `${text} ${parser(text)?.getTime() ?? null}`);
+    expect(times(parseDate)).toEqual(times(parseDateByFormats));
+  });
+
   it('gives each call its own Date, however often the same text is parsed', () => {
     const first = parseDate('01/15/2023')!;
     first.setFullYear(1999);
