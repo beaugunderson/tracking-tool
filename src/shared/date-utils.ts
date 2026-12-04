@@ -1,4 +1,4 @@
-import { isValid as dfIsValid, differenceInYears, format, parse } from 'date-fns';
+import { isValid as dfIsValid, format, parse } from 'date-fns';
 
 export const FIRST_TRACKING_DATE = new Date(2018, 10, 1); // November 1, 2018
 export const OLDEST_POSSIBLE_AGE = 117;
@@ -83,7 +83,45 @@ export function formatDisplay(date: Date): string {
   return format(date, 'MM/dd/yyyy');
 }
 
-/** Calculate age in whole years (same semantics as moment .diff(dob, 'years')). */
+/** A date's local calendar fields: month counts from 0, as Date's does. */
+export interface CalendarDate {
+  year: number;
+  month: number;
+  day: number;
+}
+
+export const calendarDate = (date: Date): CalendarDate => ({
+  year: date.getFullYear(),
+  month: date.getMonth(),
+  day: date.getDate(),
+});
+
+function isBefore(a: CalendarDate, b: CalendarDate) {
+  if (a.year !== b.year) return a.year < b.year;
+  if (a.month !== b.month) return a.month < b.month;
+  return a.day < b.day;
+}
+
+/**
+ * Whole years from the date of birth to the encounter, negative when the encounter comes first,
+ * as date-fns' differenceInYears counts them. Takes calendar fields so reports can read each
+ * distinct date's fields once instead of once per encounter.
+ */
+export function ageInCalendarYears(encounterDate: CalendarDate, dateOfBirth: CalendarDate) {
+  const negative = isBefore(encounterDate, dateOfBirth);
+  const later = negative ? dateOfBirth : encounterDate;
+  const earlier = negative ? encounterDate : dateOfBirth;
+
+  let years = later.year - earlier.year;
+  // the last year isn't full until the earlier date's month and day come around again
+  if (later.month < earlier.month || (later.month === earlier.month && later.day < earlier.day)) {
+    years -= 1;
+  }
+
+  return negative ? -years : years;
+}
+
+/** Whole years from the date of birth to the encounter, as ageInCalendarYears counts them. */
 export function ageInYears(encounterDate: Date, dateOfBirth: Date): number {
-  return differenceInYears(encounterDate, dateOfBirth);
+  return ageInCalendarYears(calendarDate(encounterDate), calendarDate(dateOfBirth));
 }

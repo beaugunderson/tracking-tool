@@ -1,4 +1,5 @@
 import { ageInYears, formatDatabase, formatDisplay, parseDate } from './date-utils';
+import { differenceInYears } from 'date-fns';
 
 describe('parseDate', () => {
   it('gives each call its own Date, however often the same text is parsed', () => {
@@ -128,5 +129,34 @@ describe('ageInYears', () => {
     const encounter = new Date(2023, 5, 15);
     const dob = new Date(1980, 5, 15);
     expect(ageInYears(encounter, dob)).toBe(43);
+  });
+
+  it("matches date-fns' differenceInYears around birthdays, leap days and month ends", () => {
+    const days = (year: number) =>
+      Array.from({ length: 366 }, (_, i) => new Date(year, 0, 1 + i)).filter(
+        (date) => date.getFullYear() === year,
+      );
+    // a leap year and a common year of birth dates, against encounters in both kinds of year,
+    // including encounters before the birth date
+    const births = [...days(1980), ...days(1981)];
+    const encounters = [
+      ...days(2023).filter((_, i) => i % 3 === 0),
+      ...days(2024).filter((_, i) => i % 3 === 1),
+      new Date(1979, 11, 31),
+      new Date(1980, 1, 29),
+    ];
+
+    const mismatches: string[] = [];
+    for (const dob of births) {
+      for (const encounter of encounters) {
+        const expected = differenceInYears(encounter, dob);
+        const actual = ageInYears(encounter, dob);
+        if (actual !== expected) {
+          mismatches.push(`${formatDatabase(dob)} at ${formatDatabase(encounter)}: ${actual}`);
+        }
+      }
+    }
+
+    expect(mismatches).toEqual([]);
   });
 });

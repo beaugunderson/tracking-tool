@@ -2,7 +2,13 @@
  * Pure data transformation logic for encounters. No Node, Electron, or React dependencies.
  * Can run in both main process and renderer.
  */
-import { ageInYears, formatDisplay, parseDate } from './date-utils';
+import {
+  ageInCalendarYears,
+  CalendarDate,
+  calendarDate,
+  formatDisplay,
+  parseDate,
+} from './date-utils';
 import { hasReportedIntervention } from './report-fields';
 import { INTERVENTION_FIELDS } from './intervention-fields';
 import { isNaN, isNumber } from 'lodash';
@@ -173,8 +179,11 @@ type MrnMapping = { [mrn: string]: string } | undefined;
  * is most of the cost of a transform. Holds timestamps, so every encounter gets its own Date.
  */
 export interface DateMemo {
-  encounterDates: Map<string, number>;
-  datesOfBirth: Map<string | undefined, { time: number; formatted: string } | null>;
+  encounterDates: Map<string, { time: number; calendar: CalendarDate }>;
+  datesOfBirth: Map<
+    string | undefined,
+    { time: number; calendar: CalendarDate; formatted: string } | null
+  >;
 }
 
 export const createDateMemo = (): DateMemo => ({
@@ -182,20 +191,27 @@ export const createDateMemo = (): DateMemo => ({
   datesOfBirth: new Map(),
 });
 
-function encounterDateTime(encounterDate: string, memo: DateMemo) {
-  let time = memo.encounterDates.get(encounterDate);
-  if (time === undefined) {
-    time = parse(encounterDate, DATE_FORMAT_DATABASE, new Date()).getTime();
-    memo.encounterDates.set(encounterDate, time);
+function encounterDateEntry(encounterDate: string, memo: DateMemo) {
+  let entry = memo.encounterDates.get(encounterDate);
+  if (entry === undefined) {
+    const parsed = parse(encounterDate, DATE_FORMAT_DATABASE, new Date());
+    entry = { time: parsed.getTime(), calendar: calendarDate(parsed) };
+    memo.encounterDates.set(encounterDate, entry);
   }
-  return time;
+  return entry;
 }
 
-function dateOfBirthTime(dateOfBirth: string | undefined, memo: DateMemo) {
+function dateOfBirthEntry(dateOfBirth: string | undefined, memo: DateMemo) {
   let entry = memo.datesOfBirth.get(dateOfBirth);
   if (entry === undefined) {
     const parsed = parseDate(dateOfBirth);
-    entry = parsed ? { time: parsed.getTime(), formatted: formatDisplay(parsed) } : null;
+    entry = parsed
+      ? {
+          time: parsed.getTime(),
+          calendar: calendarDate(parsed),
+          formatted: formatDisplay(parsed),
+        }
+      : null;
     memo.datesOfBirth.set(dateOfBirth, entry);
   }
   return entry;
@@ -213,16 +229,17 @@ export function transformEncounter(
   let parsedDateOfBirth: Date | undefined;
   let formattedDateOfBirth: string | undefined;
 
-  const parsedEncounterDate = new Date(encounterDateTime(encounter.encounterDate, dateMemo));
+  const encounterDate = encounterDateEntry(encounter.encounterDate, dateMemo);
+  const parsedEncounterDate = new Date(encounterDate.time);
 
   if (encounter.encounterType === 'patient') {
-    const dateOfBirth = dateOfBirthTime(encounter.dateOfBirth, dateMemo);
+    const dateOfBirth = dateOfBirthEntry(encounter.dateOfBirth, dateMemo);
     if (dateOfBirth) {
       parsedDateOfBirth = new Date(dateOfBirth.time);
       formattedDateOfBirth = dateOfBirth.formatted;
     }
-    ageBucket = parsedDateOfBirth
-      ? bucketAge(ageInYears(parsedEncounterDate, parsedDateOfBirth))
+    ageBucket = dateOfBirth
+      ? bucketAge(ageInCalendarYears(encounterDate.calendar, dateOfBirth.calendar))
       : null;
   }
 
