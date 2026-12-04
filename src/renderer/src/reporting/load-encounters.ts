@@ -1,16 +1,24 @@
+import { reportedInterventions } from '../../../shared/report-fields';
 import type { ReportProgress, TransformedEncounter } from '../../../shared/transform';
+
+/** Which encounters a report loads. */
+export interface Selection {
+  /** Every type when omitted. */
+  encounterTypes?: string[];
+  /** Only the encounters the Intervention Report lists. */
+  reportedInterventionsOnly?: boolean;
+}
 
 /**
  * Encounters loaded for reports, kept while the window is open: each report asks the main
  * process whether the data changed (its version covers every encounters file and the fixes
- * file) and reuses these when it hasn't. A load of every encounter type serves any request
- * with the same MRN options. Frozen, since every report shares them.
+ * file) and reuses these when it hasn't. A load of every encounter serves any request with the
+ * same MRN options. Frozen, since every report shares them.
  */
 interface Loaded {
   mapMrns: boolean;
   fixMrns: boolean;
-  /** Undefined for every type. */
-  encounterTypes?: string[];
+  selection: Selection;
   version: string;
   encounters: readonly TransformedEncounter[];
 }
@@ -25,20 +33,32 @@ export function forgetLoadedEncounters() {
 const sameTypes = (a?: string[], b?: string[]) =>
   a === b || (a !== undefined && b !== undefined && [...a].sort().join() === [...b].sort().join());
 
-function usableLoad(mapMrns: boolean, fixMrns: boolean, encounterTypes?: string[]) {
+const sameSelection = (a: Selection, b: Selection) =>
+  sameTypes(a.encounterTypes, b.encounterTypes) &&
+  Boolean(a.reportedInterventionsOnly) === Boolean(b.reportedInterventionsOnly);
+
+const everything = (selection: Selection) =>
+  !selection.encounterTypes && !selection.reportedInterventionsOnly;
+
+function usableLoad(mapMrns: boolean, fixMrns: boolean, selection: Selection) {
   const matching = loads.filter((load) => load.mapMrns === mapMrns && load.fixMrns === fixMrns);
   return (
-    matching.find((load) => sameTypes(load.encounterTypes, encounterTypes)) ??
-    matching.find((load) => load.encounterTypes === undefined)
+    matching.find((load) => sameSelection(load.selection, selection)) ??
+    matching.find((load) => everything(load.selection))
   );
 }
 
-function ofTypes(load: Loaded, encounterTypes?: string[]): TransformedEncounter[] {
-  if (!encounterTypes || sameTypes(load.encounterTypes, encounterTypes)) {
+function selected(load: Loaded, selection: Selection): TransformedEncounter[] {
+  if (everything(selection) || sameSelection(load.selection, selection)) {
     return load.encounters as TransformedEncounter[];
   }
+  const { encounterTypes, reportedInterventionsOnly } = selection;
   return Object.freeze(
-    load.encounters.filter((encounter) => encounterTypes.includes(encounter.encounterType)),
+    load.encounters.filter(
+      (encounter) =>
+        (!encounterTypes || encounterTypes.includes(encounter.encounterType)) &&
+        (!reportedInterventionsOnly || reportedInterventions(encounter).length > 0),
+    ),
   ) as TransformedEncounter[];
 }
 
@@ -47,8 +67,8 @@ function remember(load: Loaded) {
     (each) =>
       each.mapMrns !== load.mapMrns ||
       each.fixMrns !== load.fixMrns ||
-      // a load of every type supersedes the typed ones
-      (load.encounterTypes !== undefined && !sameTypes(each.encounterTypes, load.encounterTypes)),
+      // a load of every encounter supersedes the others
+      (!everything(load.selection) && !sameSelection(each.selection, load.selection)),
   );
   loads.push(load);
 }
@@ -63,21 +83,21 @@ export async function transform(
   mapMrns = true,
   fixMrns = true,
   onProgress?: (progress: ReportProgress) => void,
-  /** The encounter types to load; every type when omitted. */
-  encounterTypes?: string[],
+  /** Every encounter when omitted. */
+  selection: Selection = {},
 ): Promise<TransformedEncounter[]> {
   let cleanup: (() => void) | undefined;
   if (onProgress) {
     cleanup = window.trackingTool.onReportProgress(onProgress);
   }
   try {
-    const usable = usableLoad(mapMrns, fixMrns, encounterTypes);
+    const usable = usableLoad(mapMrns, fixMrns, selection);
 
     const tIpc0 = performance.now();
     const { version, json } = await window.trackingTool.reportTransform({
       mapMrns,
       fixMrns,
-      encounterTypes,
+      ...selection,
       knownVersion: usable?.version,
     });
     const tIpc1 = performance.now();
@@ -86,7 +106,7 @@ export async function transform(
       window.trackingTool.logDebug(
         `load-encounters: unchanged, reused ${usable.encounters.length} encounters (check=${Math.round(tIpc1 - tIpc0)}ms)`,
       );
-      return ofTypes(usable, encounterTypes);
+      return selected(usable, selection);
     }
 
     const encounters = JSON.parse(json ?? '[]') as TransformedEncounter[];
@@ -103,7 +123,7 @@ export async function transform(
     Object.freeze(encounters);
     const tDates = performance.now();
 
-    remember({ mapMrns, fixMrns, encounterTypes, version, encounters });
+    remember({ mapMrns, fixMrns, selection, version, encounters });
 
     window.trackingTool.logDebug(
       `load-encounters: ipc=${Math.round(tIpc1 - tIpc0)}ms, JSON.parse=${Math.round(tParse - tIpc1)}ms (${((json?.length ?? 0) / 1024 / 1024).toFixed(1)}MB), dates+freeze=${Math.round(tDates - tParse)}ms (${encounters.length} encounters)`,

@@ -304,6 +304,7 @@ export async function transform({
   fixMrns = true,
   encounterTypes,
   rawFields,
+  reportedInterventionsOnly,
   onProgress,
   cacheStore,
 }: {
@@ -314,6 +315,8 @@ export async function transform({
   encounterTypes?: string[];
   /** The encounters' own fields to keep; all when omitted. */
   rawFields?: ReadonlySet<string>;
+  /** Only the encounters the Intervention Report lists. */
+  reportedInterventionsOnly?: boolean;
   onProgress?: ProgressCallback;
   cacheStore?: EncounterCacheStore;
 }) {
@@ -369,13 +372,11 @@ export async function transform({
     `transform: fixes=${Math.round(tFixes - t0)}ms (${fixesByUniqueId?.size ?? 0} indexed), load=${Math.round(tLoad - tFixes)}ms, apply fixes=${Math.round(tParse - tLoad)}ms (${allEncounters.length} encounters)`,
   );
 
-  const transformed = transformEncounters(
-    allEncounters,
-    mapMrns,
-    (msg) => log.debug(msg),
+  const transformed = transformEncounters(allEncounters, mapMrns, (msg) => log.debug(msg), {
     encounterTypes,
     rawFields,
-  );
+    reportedInterventionsOnly,
+  });
   const tTransform = performance.now();
 
   log.debug(

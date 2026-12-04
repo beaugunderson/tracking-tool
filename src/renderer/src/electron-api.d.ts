@@ -58,6 +58,8 @@ interface TrackingToolAPI {
     mapMrns?: boolean;
     fixMrns?: boolean;
     encounterTypes?: string[];
+    /** Only the encounters the Intervention Report lists. */
+    reportedInterventionsOnly?: boolean;
     knownVersion?: string;
   }): Promise<{ version: string; json?: string }>;
   /** Asks where to save, then writes; resolves to the file's path, or null when canceled. */

@@ -6,6 +6,7 @@ import { ageInYears, formatDisplay, parseDate } from './date-utils';
 import { INTERVENTION_FIELDS } from './intervention-fields';
 import { isNaN, isNumber } from 'lodash';
 import { parse } from 'date-fns';
+import { reportedInterventions } from './report-fields';
 
 const DATE_FORMAT_DATABASE = 'yyyy-MM-dd';
 
@@ -387,16 +388,25 @@ export function inferMrns(encounters: RawEncounter[]): [MrnMapping, MrnMapping] 
 }
 
 /**
- * Transforms the encounters of `encounterTypes` (every type when omitted), keeping `rawFields`
- * of each encounter's own fields (all when omitted). MRN inference reads all the patient
- * encounters it is given either way.
+ * Transforms the encounters a report asks for. MRN inference reads all the patient encounters it
+ * is given either way.
  */
 export function transformEncounters(
   encounters: RawEncounter[],
   mapMrns = true,
   log?: (message: string) => void,
-  encounterTypes?: readonly string[],
-  rawFields?: ReadonlySet<string>,
+  {
+    encounterTypes,
+    rawFields,
+    reportedInterventionsOnly = false,
+  }: {
+    /** Every type when omitted. */
+    encounterTypes?: readonly string[];
+    /** The encounters' own fields to keep; all when omitted. */
+    rawFields?: ReadonlySet<string>;
+    /** Only the encounters the Intervention Report lists. */
+    reportedInterventionsOnly?: boolean;
+  } = {},
 ): TransformedEncounter[] {
   const t0 = performance.now();
 
@@ -415,7 +425,10 @@ export function transformEncounters(
   const types = encounterTypes ? new Set(encounterTypes) : VALID_ENCOUNTER_TYPES;
   const filtered = encounters.filter(
     (encounter) =>
-      VALID_ENCOUNTER_TYPES.has(encounter.encounterType) && types.has(encounter.encounterType),
+      VALID_ENCOUNTER_TYPES.has(encounter.encounterType) &&
+      types.has(encounter.encounterType) &&
+      (!reportedInterventionsOnly ||
+        reportedInterventions(encounter as unknown as TransformedEncounter).length > 0),
   );
 
   const t2 = performance.now();

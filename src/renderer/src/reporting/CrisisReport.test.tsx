@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { CrisisReport } from './CrisisReport';
-import { projectEncounter } from '../../../shared/report-fields';
+import { projectEncounter, reportedInterventions } from '../../../shared/report-fields';
 import { type RawEncounter, transformEncounter } from '../../../shared/transform';
 import { vi } from 'vitest';
 
@@ -17,10 +17,17 @@ function encounter(n: number, overrides: Partial<RawEncounter> = {}) {
 }
 
 async function renderReport(encounters: ReturnType<typeof encounter>[]) {
-  vi.mocked(window.trackingTool.reportTransform).mockResolvedValue({
+  // the main process applies the report's selection
+  vi.mocked(window.trackingTool.reportTransform).mockImplementation(async (options) => ({
     version: 'test',
-    json: JSON.stringify(encounters.map(projectEncounter)),
-  });
+    json: JSON.stringify(
+      encounters
+        .filter(
+          (each) => !options.reportedInterventionsOnly || reportedInterventions(each).length > 0,
+        )
+        .map(projectEncounter),
+    ),
+  }));
 
   await act(async () => {
     render(<CrisisReport />);

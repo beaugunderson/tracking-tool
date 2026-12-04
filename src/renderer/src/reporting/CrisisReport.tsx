@@ -43,14 +43,14 @@ export class CrisisReport extends React.Component<CrisisReportProps, CrisisRepor
     log.debug('CrisisReport: loading');
     this.setState({ loadStartTime: Date.now() });
     try {
-      const encounters = await transform(true, true, (loadProgress) =>
-        this.setState({ loadProgress }),
+      const encounters = await transform(
+        true,
+        true,
+        (loadProgress) => this.setState({ loadProgress }),
+        { reportedInterventionsOnly: true },
       );
       log.debug(`CrisisReport: loaded ${encounters.length} encounters`);
-      const reported = sortBy(
-        encounters.filter((encounter) => reportedInterventions(encounter).length > 0),
-        'parsedEncounterDate',
-      ).reverse();
+      const reported = sortBy(encounters, 'parsedEncounterDate').reverse();
       this.setState({ encounters: reported, loadProgress: null });
     } catch (err) {
       this.setState({ loadError: err instanceof Error ? err.message : String(err) });
