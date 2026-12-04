@@ -1,5 +1,5 @@
-import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
+import { defineConfig } from 'electron-vite';
 
 export default defineConfig({
   main: {
@@ -11,10 +11,5 @@ export default defineConfig({
   preload: {},
   renderer: {
     plugins: [react()],
-    css: {
-      preprocessorOptions: {
-        scss: { api: 'modern' },
-      },
-    },
   },
 });
