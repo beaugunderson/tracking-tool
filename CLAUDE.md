@@ -37,7 +37,7 @@ Build output: `electron-vite build` → `out/main/`, `out/preload/`, `out/render
 
 ```
 pnpm dev            # dev mode (electron-vite dev)
-pnpm typecheck      # renderer (tsconfig.json) + main/preload/shared (tsconfig.node.json)
+pnpm typecheck      # renderer+shared (tsconfig.web.json) + main/preload/shared (tsconfig.node.json)
 pnpm build          # typecheck + electron-vite build (production)
 pnpm test           # vitest tests
 pnpm eslint         # lint + fix

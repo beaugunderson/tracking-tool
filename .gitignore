@@ -27,3 +27,6 @@ release.sh
 *.pfx
 *.p12
 *.key
+
+# written by tsc -b
+*.tsbuildinfo
