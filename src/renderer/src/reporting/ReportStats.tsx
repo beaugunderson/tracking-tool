@@ -26,7 +26,7 @@ export interface Totals {
 }
 
 /** The query behind the report's totals, filtered by every chart's selection. */
-export function totalsQuery(filter: unknown) {
+export function totalsQuery(filter: unknown): Query {
   return Query.from(ENCOUNTER_TABLE)
     .select({
       encounters: count(),

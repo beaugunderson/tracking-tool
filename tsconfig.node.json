@@ -26,6 +26,8 @@
     "vitest.config.ts",
     "package.json",
     "src/main",
-    "src/preload"
-  ]
+    "src/preload",
+    "src/shared"
+  ],
+  "exclude": ["src/shared/intervention-fields.test.ts"]
 }

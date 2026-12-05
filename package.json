@@ -45,7 +45,7 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "pnpm typecheck && electron-vite build",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json --composite false",
+    "typecheck": "tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest",
     "eslint": "eslint --fix --report-unused-disable-directives src/renderer/src",
     "dist-mac": "pnpm build && electron-builder --mac",
