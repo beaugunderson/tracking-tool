@@ -56,18 +56,39 @@ type PlotInstance = {
 };
 
 /**
- * After each redraw, shows the categories that have bars, in `order`, and sizes the chart to
+ * A row chart's categories, longest bar first; `order` (largest first over all the loaded rows)
+ * breaks ties, so the same filters always give the same order. Categories `order` lacks are
+ * left out. `sizes[i]` is the bar length of `categories[i]`, a BigInt for DuckDB counts.
+ */
+export function largestBarsFirst(
+  categories: unknown[],
+  sizes: unknown[],
+  order: string[],
+): string[] {
+  const sizeOf = new Map(categories.map((category, i) => [category, Number(sizes[i])]));
+
+  return order
+    .map((category, rank) => ({ category, rank, size: sizeOf.get(category) }))
+    .filter(
+      (bar): bar is { category: string; rank: number; size: number } => bar.size !== undefined,
+    )
+    .sort((a, b) => b.size - a.size || a.rank - b.rank)
+    .map((bar) => bar.category);
+}
+
+/**
+ * After each redraw, shows the categories that have bars, longest first, and sizes the chart to
  * them: an empty category leaves no blank slot, and filtering a 90-provider chart down to a few
  * providers shrinks it rather than drawing a few huge bars. `field` is the query result column
- * holding the categories.
+ * holding the categories; the bar marks' `x` column holds their lengths.
  */
 function fitOrderedRows(element: Element, field: string, order: string[]) {
   const plot = (element as Element & { value: PlotInstance }).value;
   let shown = '';
 
   new MutationObserver(() => {
-    const present = new Set(plot.marks[0]?.data?.columns?.[field] ?? []);
-    const domain = order.filter((category) => present.has(category));
+    const columns = plot.marks[0]?.data?.columns;
+    const domain = largestBarsFirst(columns?.[field] ?? [], columns?.x ?? [], order);
     const key = JSON.stringify(domain);
 
     if (domain.length > 0 && key !== shown) {

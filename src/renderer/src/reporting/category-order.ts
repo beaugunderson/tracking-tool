@@ -39,8 +39,9 @@ export function categoryTalliesSql(): string {
 }
 
 /**
- * Orders every column's categories by their size over all the loaded rows, so a row chart's bars
- * keep their places while other charts filter it, rather than re-sorting on every click.
+ * Orders every column's categories by their size over all the loaded rows. A row chart draws its
+ * bars longest first under the current filters, and this order breaks ties, so Reset always
+ * returns the bars to the same places.
  * A category with no patients is left out of the patients order, as the patient charts leave out
  * encounters without an MRN.
  */

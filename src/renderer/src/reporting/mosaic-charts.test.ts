@@ -1,4 +1,19 @@
-import { wholeNumberTicks } from './mosaic-charts';
+import { largestBarsFirst, wholeNumberTicks } from './mosaic-charts';
+
+it('orders bars by their filtered size, ties in the overall order', () => {
+  const overall = ['Ailish', 'Mark', 'Heather', 'Sylvia', 'Dora'];
+
+  expect(largestBarsFirst(['Sylvia', 'Dora', 'Mark', 'Ailish'], [66, 2, 631, 2], overall)).toEqual(
+    ['Mark', 'Sylvia', 'Ailish', 'Dora'],
+  );
+});
+
+it('reads BigInt counts and leaves out categories the order does not know', () => {
+  expect(largestBarsFirst(['Dora', 'Mark', 'nobody'], [3n, 1n, 9n], ['Mark', 'Dora'])).toEqual([
+    'Dora',
+    'Mark',
+  ]);
+});
 
 // Plot calls the interval this way for an axis whose domain is [0, max]
 function ticks(max: number, count = 5) {
