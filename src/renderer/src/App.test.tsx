@@ -300,7 +300,8 @@ describe('App page navigation', () => {
       expect(screen.queryByText('Intervention Report')).not.toBeInTheDocument();
       expect(screen.queryByText('Monthly Report')).not.toBeInTheDocument();
       expect(screen.queryByText('Supervisory Report')).not.toBeInTheDocument();
-      expect(screen.queryByText('Annual Goal Report')).not.toBeInTheDocument();
+      // their own row only
+      expect(screen.getByText('Annual Goal Report')).toBeInTheDocument();
     });
   });
 });

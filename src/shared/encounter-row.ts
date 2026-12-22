@@ -10,6 +10,7 @@ import {
 } from './transform';
 import { format, getISODay } from 'date-fns';
 import { isBoolean, isString } from 'lodash';
+import { parseDate } from './date-utils';
 
 /** Every number-of-interventions count above this lands in one "10+" bucket. */
 export const MAX_INTERVENTIONS_BUCKET = 10;
@@ -59,6 +60,13 @@ export const ENCOUNTER_COLUMNS = {
   intervention_techniques: 'VARCHAR[]',
   intervention_technique_count: 'INTEGER',
   intervention_count: 'INTEGER',
+  /**
+   * The patient's psychosocial status over all of their encounters (selectEncountersSql); in the
+   * base table, this encounter's own.
+   */
+  psychosocial: 'VARCHAR',
+  /** PSYCHOSOCIAL_DAYS_ORDER bucket of the patient's days to completion (selectEncountersSql). */
+  psychosocial_days: 'VARCHAR',
 } as const;
 
 /**
@@ -68,7 +76,28 @@ export const ENCOUNTER_COLUMNS = {
 export const BASE_COLUMNS = {
   ...ENCOUNTER_COLUMNS,
   documentation_only: 'BOOLEAN',
+  psychosocial_date: 'DATE',
 } as const;
+
+export const PSYCHOSOCIAL_COMPLETED = 'Completed';
+export const PSYCHOSOCIAL_NOT_COMPLETED = 'Not completed';
+
+/** Patients first seen on or after this date get a days-to-completion bucket. */
+export const PSYCHOSOCIAL_DAYS_SINCE = '2027-01-01';
+
+/** Days from a patient's first encounter to their psychosocial date, as [label, up to days]. */
+export const PSYCHOSOCIAL_DAYS_BUCKETS: [string, number][] = [
+  ['Before first encounter', -1],
+  ['Same day', 0],
+  ['1-7 days', 7],
+  ['8-14 days', 14],
+  ['15-30 days', 30],
+  ['31-60 days', 60],
+  ['61-90 days', 90],
+  ['Over 90 days', Infinity],
+];
+
+export const PSYCHOSOCIAL_DAYS_ORDER = PSYCHOSOCIAL_DAYS_BUCKETS.map(([label]) => label);
 
 export type SqlType = (typeof BASE_COLUMNS)[keyof typeof BASE_COLUMNS];
 
@@ -162,6 +191,16 @@ function partsOf(date: Date): DateParts {
   return parts;
 }
 
+/** A completed psychosocial's date, as 'yyyy-MM-dd'. */
+function psychosocialDate(encounter: TransformedEncounter): string | null {
+  if (encounter.psychosocialCompleted !== true || !isString(encounter.psychosocialCompletedDate)) {
+    return null;
+  }
+
+  const parsed = parseDate(encounter.psychosocialCompletedDate);
+  return parsed ? format(parsed, 'yyyy-MM-dd') : null;
+}
+
 export function encounterRow(
   encounter: TransformedEncounter,
   { mentalHealthInterventions, otherCategoryNames, socialWorkerName }: EncounterRowOptions,
@@ -207,6 +246,11 @@ export function encounterRow(
     intervention_techniques: interventionTechniques,
     intervention_technique_count: interventionTechniques.length,
     intervention_count: Math.max(encounter.numberOfInterventions, 0),
+    psychosocial: isPatient
+      ? yesNo(encounter.psychosocialCompleted, PSYCHOSOCIAL_COMPLETED, PSYCHOSOCIAL_NOT_COMPLETED)
+      : null,
+    psychosocial_days: null,
     documentation_only: Boolean(encounter.documentationOnly),
+    psychosocial_date: psychosocialDate(encounter),
   };
 }

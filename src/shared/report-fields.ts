@@ -64,6 +64,8 @@ export const REPORT_FIELDS = new Set<string>([
   // Raw fields still needed by reports
   'activity',
   'clinic',
+  // when the encounter was entered, which orders the Supervisory report's same-day encounters
+  'createdAt',
   'dateOfBirth',
   'diagnosisStage',
   'diagnosisType',

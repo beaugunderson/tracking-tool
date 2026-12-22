@@ -20,8 +20,13 @@ const MONTHS = [
   'Dec',
 ];
 
+const formatAverage = (average: number | null) =>
+  average === null
+    ? ''
+    : average.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
 function countCells(
-  { months, total, declined }: GoalCounts,
+  { months, total, average, declined }: GoalCounts,
   Cell: typeof Table.Cell | typeof Table.HeaderCell = Table.Cell,
 ) {
   return (
@@ -34,13 +39,19 @@ function countCells(
       <Cell textAlign="right">
         <strong>{total.toLocaleString()}</strong>
       </Cell>
+      <Cell textAlign="right">{formatAverage(average)}</Cell>
       <Cell textAlign="right">{declined.toLocaleString()}</Cell>
     </>
   );
 }
 
+interface AnnualGoalReportProps {
+  /** Shows only this social worker's row, for people who see only their own data. */
+  onlySocialWorker?: string;
+}
+
 /** Patient encounters with assessments per social worker per month, one year at a time. */
-export function AnnualGoalReport() {
+export function AnnualGoalReport({ onlySocialWorker }: AnnualGoalReportProps) {
   const [currentYear] = useState(() => new Date().getFullYear());
   const [encounters, setEncounters] = useState<TransformedEncounter[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -60,7 +71,10 @@ export function AnnualGoalReport() {
     [encounters, currentYear],
   );
 
-  const { rows, totals } = useMemo(() => annualGoal(encounters ?? [], year), [encounters, year]);
+  const { rows, totals } = useMemo(
+    () => annualGoal(encounters ?? [], year, new Date(), onlySocialWorker),
+    [encounters, year, onlySocialWorker],
+  );
 
   const handleYearChange = useCallback(
     (_e: React.SyntheticEvent, data: { value?: unknown }) => setYear(data.value as number),
@@ -77,7 +91,9 @@ export function AnnualGoalReport() {
 
       <p>
         Patient encounters with a PHQ, GAD, MoCA, Suicide/Homicide or Other Assessment, whether or
-        not the patient declined it. Declined counts the PHQs, GADs and MoCAs patients declined.
+        not the patient declined it. Average is per month, from the first month each social worker
+        tracked anything through December, or through this month in the current year. Declined
+        counts the PHQs, GADs and MoCAs patients declined.
       </p>
 
       <Table compact striped>
@@ -90,6 +106,7 @@ export function AnnualGoalReport() {
               </Table.HeaderCell>
             ))}
             <Table.HeaderCell textAlign="right">Total</Table.HeaderCell>
+            <Table.HeaderCell textAlign="right">Average</Table.HeaderCell>
             <Table.HeaderCell textAlign="right">Declined</Table.HeaderCell>
           </Table.Row>
         </Table.Header>
@@ -103,14 +120,17 @@ export function AnnualGoalReport() {
           ))}
         </Table.Body>
 
-        <Table.Footer>
-          <Table.Row>
-            <Table.HeaderCell>
-              <strong>All social workers</strong>
-            </Table.HeaderCell>
-            {countCells(totals, Table.HeaderCell)}
-          </Table.Row>
-        </Table.Footer>
+        {/* one person's row is their total */}
+        {onlySocialWorker === undefined && (
+          <Table.Footer>
+            <Table.Row>
+              <Table.HeaderCell>
+                <strong>All social workers</strong>
+              </Table.HeaderCell>
+              {countCells(totals, Table.HeaderCell)}
+            </Table.Row>
+          </Table.Footer>
+        )}
       </Table>
     </>
   );

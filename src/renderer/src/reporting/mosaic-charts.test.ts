@@ -1,4 +1,19 @@
-import { largestBarsFirst, wholeNumberTicks } from './mosaic-charts';
+import { barsInOrder, largestBarsFirst, wholeNumberTicks } from './mosaic-charts';
+
+it('keeps bars in the given order when asked, leaving out categories with no bar', () => {
+  const order = ['Same day', '1-7 days', '8-14 days', '31-60 days'];
+
+  expect(barsInOrder(['31-60 days', 'Same day', '1-7 days'], [40, 2, 9], order, true)).toEqual([
+    'Same day',
+    '1-7 days',
+    '31-60 days',
+  ]);
+  expect(barsInOrder(['31-60 days', 'Same day', '1-7 days'], [40, 2, 9], order, false)).toEqual([
+    '31-60 days',
+    '1-7 days',
+    'Same day',
+  ]);
+});
 
 it('orders bars by their filtered size, ties in the overall order', () => {
   const overall = ['Ailish', 'Mark', 'Heather', 'Sylvia', 'Dora'];

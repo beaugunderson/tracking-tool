@@ -5,6 +5,10 @@ export interface EncounterSearch {
   /** Matches part of the name of any of an encounter's providers. */
   providerPattern?: string;
   encounterDate?: string;
+  /** The whole Providence MRN. */
+  providenceMrn?: string;
+  /** The whole Swedish MRN. */
+  mrn?: string;
 }
 
 function containing(text: string) {
@@ -17,6 +21,8 @@ export function searchCriteria({
   patientNamePattern,
   providerPattern,
   encounterDate,
+  providenceMrn,
+  mrn,
 }: EncounterSearch): Record<string, unknown> {
   const criteria: Record<string, unknown> = { encounterType: { $exists: true } };
 
@@ -35,6 +41,14 @@ export function searchCriteria({
 
   if (encounterDate) {
     criteria.encounterDate = encounterDate;
+  }
+
+  if (providenceMrn) {
+    criteria.providenceMrn = providenceMrn;
+  }
+
+  if (mrn) {
+    criteria.mrn = mrn;
   }
 
   return criteria;

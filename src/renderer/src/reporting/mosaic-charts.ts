@@ -77,27 +77,113 @@ export function largestBarsFirst(
 }
 
 /**
- * After each redraw, shows the categories that have bars, longest first, and sizes the chart to
- * them: an empty category leaves no blank slot, and filtering a 90-provider chart down to a few
- * providers shrinks it rather than drawing a few huge bars. `field` is the query result column
- * holding the categories; the bar marks' `x` column holds their lengths.
+ * The categories that have bars: in `order` when `keepOrder` is set, as for ranges that read in
+ * sequence, and longest bar first otherwise.
  */
-function fitOrderedRows(element: Element, field: string, order: string[]) {
+export function barsInOrder(
+  categories: unknown[],
+  sizes: unknown[],
+  order: string[],
+  keepOrder: boolean,
+): string[] {
+  return keepOrder
+    ? order.filter((category) => categories.includes(category))
+    : largestBarsFirst(categories, sizes, order);
+}
+
+/**
+ * After each redraw, shows the categories that have bars, longest first unless `keepOrder` is
+ * set, and sizes the chart to them: an empty category leaves no blank slot, and filtering a
+ * 90-provider chart down to a few providers shrinks it rather than drawing a few huge bars.
+ * `field` is the query result column holding the categories; the bar marks' `x` column holds
+ * their lengths.
+ */
+function fitOrderedRows(
+  element: Element,
+  field: string,
+  order: string[],
+  keepEmpty: string[],
+  keepOrder: boolean,
+) {
   const plot = (element as Element & { value: PlotInstance }).value;
   let shown = '';
 
   new MutationObserver(() => {
     const columns = plot.marks[0]?.data?.columns;
-    const domain = largestBarsFirst(columns?.[field] ?? [], columns?.x ?? [], order);
-    const key = JSON.stringify(domain);
+    const withBars = barsInOrder(columns?.[field] ?? [], columns?.x ?? [], order, keepOrder);
+    const empty = withBars.length > 0 ? keepEmpty.filter((each) => !withBars.includes(each)) : [];
+    const domain = [...withBars, ...empty];
+    const marginLeft = rowChartMarginLeft(columns?.x ?? []);
+    const key = JSON.stringify([domain, marginLeft]);
 
     if (domain.length > 0 && key !== shown) {
       shown = key;
       plot.setAttribute('yDomain', domain);
       plot.setAttribute('height', rowChartHeight(domain.length));
+      plot.setAttribute('marginLeft', marginLeft);
       plot.update();
+      return;
     }
+
+    labelEmptyRows(element, empty);
   }).observe(element, { childList: true });
+}
+
+/**
+ * Writes the name and a 0 on rows that have no bar, where the chart's own labels, drawn from the
+ * query's rows, have nothing to write.
+ */
+function labelEmptyRows(element: Element, categories: string[]) {
+  const svg = element.querySelector('svg') as
+    | (SVGSVGElement & { scale(name: 'x' | 'y'): BandScale | undefined })
+    | null;
+  const x = svg?.scale('x');
+  const y = svg?.scale('y');
+
+  if (!svg || !x || !y) {
+    return;
+  }
+
+  const start = x.apply(0);
+  const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  group.setAttribute('aria-label', 'empty rows');
+
+  for (const category of categories) {
+    const middle = y.apply(category) + y.bandwidth / 2;
+
+    for (const [text, dx, anchor] of [
+      [category, 8, 'start'],
+      ['0', -8, 'end'],
+    ] as const) {
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      label.textContent = text;
+      label.setAttribute('x', String(start + dx));
+      label.setAttribute('y', String(middle));
+      label.setAttribute('dy', '0.32em');
+      label.setAttribute('text-anchor', anchor);
+      label.setAttribute('fill', 'black');
+      group.append(label);
+    }
+  }
+
+  svg.append(group);
+}
+
+const ROW_CHART_MARGIN_LEFT = 48;
+/** About the width of one digit or comma of a 13px label. */
+const LABEL_CHARACTER_WIDTH = 8;
+
+/**
+ * Room left of a row chart's bars for its widest value label, so 12,345 hours or 390,000
+ * encounters isn't cut off; `sizes` are the bar lengths.
+ */
+export function rowChartMarginLeft(sizes: unknown[]) {
+  const widest = Math.max(
+    0,
+    ...sizes.map((size) => formatWholeNumber(Math.round(Number(size))).length),
+  );
+  // the label sits 8px left of the bar, and needs a little room at the chart's edge
+  return Math.max(ROW_CHART_MARGIN_LEFT, widest * LABEL_CHARACTER_WIDTH + 16);
 }
 
 /**
@@ -128,7 +214,7 @@ function barStart(vg: VgApi) {
 /** What a bar's length counts. */
 export type Measure = 'encounters' | 'patients' | 'hours';
 
-function measure(vg: VgApi, what: Measure) {
+export function measure(vg: VgApi, what: Measure) {
   switch (what) {
     case 'patients':
       return vg.count('mrn').distinct();
@@ -138,6 +224,11 @@ function measure(vg: VgApi, what: Measure) {
     default:
       return vg.count();
   }
+}
+
+/** The number written beside a bar: whole hours, since tenths widen the label past its margin. */
+export function valueLabel(vg: VgApi, what: Measure) {
+  return what === 'hours' ? vg.sql`round(sum(hours))::INTEGER` : measure(vg, what);
 }
 
 /**
@@ -188,10 +279,53 @@ export interface RowChartOptions {
   measure?: Measure;
   /** Top-to-bottom order of the categories; those with no bars are left out. */
   order: string[];
+  /** Keeps the bars in `order` rather than putting the longest first. */
+  keepOrder?: boolean;
   /** Table or view to draw from; the column's chart view when omitted. */
   view?: string;
   /** A category whose bar starts out clicked, filtering the other charts to it. */
   selected?: string;
+  /** Categories shown with a 0 when they have no bar, after the ones that do. */
+  keepEmpty?: string[];
+  /** Writes each category's share of all the bars after its name, as "Completed (62%)". */
+  percent?: boolean;
+}
+
+/**
+ * Each category's name followed by its bar's share of every bar, as "Completed (62%)";
+ * `sizes[i]` is the bar length of `categories[i]`.
+ */
+export function percentLabels(categories: unknown[], sizes: unknown[]): Map<string, string> {
+  const total = sizes.reduce<number>((sum, size) => sum + Number(size), 0);
+
+  return new Map(
+    categories.map((category, i) => [
+      String(category),
+      `${category} (${total > 0 ? Math.round((100 * Number(sizes[i])) / total) : 0}%)`,
+    ]),
+  );
+}
+
+/**
+ * After each redraw, adds each bar's share of every bar to its category label. Mosaic can't
+ * query the share itself: it groups by any expression with a window, as a share needs.
+ */
+function labelPercents(element: Element, field: string) {
+  const plot = (element as Element & { value: PlotInstance }).value;
+
+  new MutationObserver(() => {
+    const columns = plot.marks[0]?.data?.columns;
+    const labels = percentLabels(columns?.[field] ?? [], columns?.x ?? []);
+
+    // the first text mark holds the category names
+    for (const text of element.querySelectorAll('g[aria-label="text"] text')) {
+      const label = labels.get(text.textContent ?? '');
+
+      if (label) {
+        text.textContent = label;
+      }
+    }
+  }).observe(element, { childList: true });
 }
 
 /**
@@ -205,6 +339,7 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
 
   const { key, column, filters, width, height, order } = options;
   const value = () => measure(vg, options.measure ?? 'encounters');
+  const label = () => valueLabel(vg, options.measure ?? 'encounters');
   const selection = filters.chart(key);
   const from = () => rowsOf(vg, options.view ?? chartView(column), filters, options.measure);
 
@@ -228,7 +363,7 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
     vg.text(from(), {
       x: barStart(vg),
       y: column,
-      text: value(),
+      text: label(),
       textAnchor: 'end',
       dx: -8,
       fill: 'black',
@@ -236,7 +371,7 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
     vg.yDomain(order),
     vg.width(width),
     vg.height(height),
-    vg.marginLeft(48),
+    vg.marginLeft(ROW_CHART_MARGIN_LEFT),
     vg.marginRight(20),
     vg.marginTop(4),
     vg.yAxis(null),
@@ -248,9 +383,14 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
   );
 
   // a y channel that names a field keeps that field's name in the query result
-  fitOrderedRows(element, column, order);
+  fitOrderedRows(element, column, order, options.keepEmpty ?? [], options.keepOrder ?? false);
   collapseWhenEmpty(element);
   grayUntoggled(element, column, selection);
+  clickRowsAsBars(element, column);
+
+  if (options.percent) {
+    labelPercents(element, column);
+  }
 
   if (options.selected !== undefined) {
     startFiltered(element, selection, [[options.selected]]);
@@ -279,6 +419,7 @@ type PlotElement = HTMLElement & {
 export function listRowChart(vg: VgApi, options: RowChartOptions) {
   const { key, column, filters, width, height, order } = options;
   const value = () => measure(vg, options.measure ?? 'encounters');
+  const label = () => valueLabel(vg, options.measure ?? 'encounters');
   const category = () => vg.sql`unnest(${vg.column(column)})`;
   const from = () => rowsOf(vg, chartView(column), filters, options.measure);
   const selection = filters.chart(key);
@@ -302,7 +443,7 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
     vg.text(from(), {
       x: barStart(vg),
       y: category(),
-      text: value(),
+      text: label(),
       textAnchor: 'end',
       dx: -8,
       fill: 'black',
@@ -310,7 +451,7 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
     vg.yDomain(order),
     vg.width(width),
     vg.height(height),
-    vg.marginLeft(48),
+    vg.marginLeft(ROW_CHART_MARGIN_LEFT),
     vg.marginRight(20),
     vg.marginTop(4),
     vg.yAxis(null),
@@ -322,13 +463,29 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
   ) as PlotElement;
 
   // an expression channel is named for the channel in the query result
-  fitOrderedRows(element, 'y', order);
+  fitOrderedRows(element, 'y', order, options.keepEmpty ?? [], options.keepOrder ?? false);
   collapseWhenEmpty(element);
 
   clickToFilter(element, selection, {
     categoryAt: (event) => {
       const target = event.target as Element;
-      return target.closest(BAR_RECTS) ? barCategory(element, 'y', target) : undefined;
+
+      if (target.closest(BAR_RECTS)) {
+        return barCategory(element, 'y', target);
+      }
+
+      const row = rowAt(element, event);
+
+      if (row === undefined) {
+        return undefined;
+      }
+
+      const hasBar = [...element.querySelectorAll(BAR_RECTS)].some(
+        (rect) => barCategory(element, 'y', rect) === row,
+      );
+
+      // a row without a bar has nothing to filter to
+      return hasBar ? row : null;
     },
     categoryOf: (rect) => barCategory(element, 'y', rect),
     clause: (selected, clauseOptions) => clauseList(column, selected, clauseOptions),
@@ -350,8 +507,11 @@ interface ClickState {
 const clickStates = new WeakMap<Selection, ClickState>();
 
 interface ClickToFilterOptions {
-  /** The category clicked, or undefined for a click outside every bar, which clears the filter. */
-  categoryAt: (event: PointerEvent) => string | undefined;
+  /**
+   * The category clicked; undefined for a click outside every row, which clears the filter, or
+   * null for a click that changes nothing.
+   */
+  categoryAt: (event: PointerEvent) => string | undefined | null;
   /** The category a drawn bar stands for. */
   categoryOf: (rect: Element) => string | undefined;
   /** The clause that keeps the encounters in the `selected` categories; none when undefined. */
@@ -388,6 +548,10 @@ function clickToFilter(element: PlotElement, selection: Selection, options: Clic
     const category = options.categoryAt(event);
     const { selected } = state;
 
+    if (category === null) {
+      return;
+    }
+
     if (category === undefined) {
       state.selected = [];
     } else if (event.shiftKey || event.metaKey) {
@@ -405,6 +569,75 @@ function clickToFilter(element: PlotElement, selection: Selection, options: Clic
 
 /** A bar or rect mark's rectangles. */
 const BAR_RECTS = 'g[aria-label="bar"] rect, g[aria-label="rect"] rect';
+
+type BandScale = {
+  domain: unknown[];
+  step: number;
+  bandwidth: number;
+  apply(value: unknown): number;
+};
+
+/**
+ * The category of the row chart row under the pointer: anywhere across the row, so a short
+ * bar's name or the space beside it is as easy to click as the bar.
+ */
+export function rowAt(element: Element, event: PointerEvent): string | undefined {
+  const svg = element.querySelector('svg') as
+    | (SVGSVGElement & { scale(name: 'y'): BandScale | undefined })
+    | null;
+  const y = svg?.scale('y');
+
+  if (!svg || !y) {
+    return undefined;
+  }
+
+  const pointer = event.clientY - svg.getBoundingClientRect().top;
+  // a row is its band plus half the padding above and below it
+  const row = y.domain.find((category) => {
+    const top = y.apply(category) - (y.step - y.bandwidth) / 2;
+    return pointer >= top && pointer < top + y.step;
+  });
+
+  return row === undefined ? undefined : String(row);
+}
+
+/**
+ * Hands a click on a row chart's row, outside its bar, to that bar, where vgplot's toggle
+ * listens; a click on a row with no bar does nothing rather than clear the filter.
+ */
+function clickRowsAsBars(element: Element, field: string) {
+  element.addEventListener(
+    'pointerdown',
+    (event) => {
+      const pointer = event as PointerEvent;
+      const target = pointer.target as Element;
+
+      if (target.closest(BAR_RECTS)) {
+        return;
+      }
+
+      const category = rowAt(element, pointer);
+
+      if (category === undefined) {
+        return;
+      }
+
+      event.stopPropagation();
+      const bar = [...element.querySelectorAll(BAR_RECTS)].find(
+        (rect) => barCategory(element, field, rect) === category,
+      );
+      bar?.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          shiftKey: pointer.shiftKey,
+          metaKey: pointer.metaKey,
+        }),
+      );
+    },
+    // before the svg's toggle sees the click
+    { capture: true },
+  );
+}
 
 /** The value of a bar, from the query result column `field` its bars were drawn from. */
 function barValue(element: Element, field: string, rect: Element): unknown {
@@ -487,7 +720,7 @@ export function columnChart(vg: VgApi, options: ColumnChartOptions) {
     vg.text(source(vg, column, filters, options.measure), {
       x: column,
       y: value(),
-      text: value(),
+      text: valueLabel(vg, options.measure ?? 'encounters'),
       dy: -8,
       fill: 'black',
     }),
@@ -572,7 +805,7 @@ export function monthChart(vg: VgApi, options: MonthChartOptions) {
       vg.text(source(vg, 'month', filters, options.measure), {
         x: vg.sql`date_trunc('month', encounter_date) + INTERVAL 14 DAY`,
         y: value(),
-        text: value(),
+        text: valueLabel(vg, options.measure ?? 'encounters'),
         dy: -8,
         fill: 'black',
       }),

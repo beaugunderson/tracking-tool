@@ -12,6 +12,9 @@ function encounter(overrides: Partial<RawEncounter>) {
   });
 }
 
+/** A day after 2026, when all of 2026's months have passed. */
+const AFTER_2026 = new Date(2027, 0, 15);
+
 /** Twelve months of zeros, apart from the given months (1 to 12). */
 function months(counts: Record<number, number> = {}) {
   return Array.from({ length: 12 }, (_, i) => counts[i + 1] ?? 0);
@@ -27,15 +30,80 @@ it('counts each encounter with an assessment in the month it was done, and total
       encounter({ username: 'birdre1', food: true }),
     ],
     2026,
+    AFTER_2026,
   );
 
   expect(goal).toEqual({
     rows: [
-      { socialWorker: 'Caryn Stewart', months: months({ 3: 1, 12: 1 }), total: 2, declined: 0 },
-      { socialWorker: 'Rebekah Wyse', months: months({ 1: 1, 3: 1 }), total: 2, declined: 0 },
+      {
+        socialWorker: 'Caryn Stewart',
+        months: months({ 3: 1, 12: 1 }),
+        total: 2,
+        // March, when Caryn first tracked, through December
+        average: 2 / 10,
+        declined: 0,
+      },
+      {
+        socialWorker: 'Rebekah Wyse',
+        months: months({ 1: 1, 3: 1 }),
+        total: 2,
+        average: 2 / 12,
+        declined: 0,
+      },
     ],
-    totals: { months: months({ 1: 1, 3: 2, 12: 1 }), total: 4, declined: 0 },
+    totals: { months: months({ 1: 1, 3: 2, 12: 1 }), total: 4, average: 4 / 12, declined: 0 },
   });
+});
+
+it('averages over the months from the first one each person ever tracked', () => {
+  const { rows } = annualGoal(
+    [
+      // tracked since 2025, so every month of 2026 counts, the empty ones too
+      encounter({ username: 'lindce2', encounterDate: '2025-06-01', encounterType: 'staff' }),
+      encounter({ username: 'lindce2', encounterDate: '2026-05-01', otherAssessment: true }),
+      // first tracked in October 2026, with an encounter that isn't a patient's
+      encounter({ username: 'birdre1', encounterDate: '2026-10-20', encounterType: 'other' }),
+      encounter({ username: 'birdre1', encounterDate: '2026-11-03', otherAssessment: true }),
+    ],
+    2026,
+    AFTER_2026,
+  );
+
+  expect(rows.map(({ socialWorker, average }) => [socialWorker, average])).toEqual([
+    ['Caryn Stewart', 1 / 12],
+    ['Rebekah Wyse', 1 / 3],
+  ]);
+});
+
+it('averages the current year over the months so far', () => {
+  const { rows, totals } = annualGoal(
+    [
+      encounter({ encounterDate: '2026-01-05', otherAssessment: true }),
+      encounter({ encounterDate: '2026-03-05', otherAssessment: true }),
+    ],
+    2026,
+    // in April, so January through April
+    new Date(2026, 3, 2),
+  );
+
+  expect(rows[0].average).toBe(2 / 4);
+  expect(totals.average).toBe(2 / 4);
+});
+
+it("shows only one person's row when asked", () => {
+  const { rows, totals } = annualGoal(
+    [
+      encounter({ username: 'lindce2', otherAssessment: true }),
+      encounter({ username: 'birdre1', otherAssessment: true }),
+      encounter({ username: 'birdre1', otherAssessment: true }),
+    ],
+    2026,
+    AFTER_2026,
+    'Rebekah Wyse',
+  );
+
+  expect(rows.map((row) => row.socialWorker)).toEqual(['Rebekah Wyse']);
+  expect(totals.total).toBe(2);
 });
 
 it('counts encounters whose assessments were declined, and the declined assessments separately', () => {
@@ -46,10 +114,17 @@ it('counts encounters whose assessments were declined, and the declined assessme
       encounter({ moca: true, mocaScore: 'n/a' }),
     ],
     2026,
+    AFTER_2026,
   );
 
   expect(rows).toEqual([
-    { socialWorker: 'Caryn Stewart', months: months({ 3: 3 }), total: 3, declined: 4 },
+    {
+      socialWorker: 'Caryn Stewart',
+      months: months({ 3: 3 }),
+      total: 3,
+      average: 3 / 10,
+      declined: 4,
+    },
   ]);
   expect(totals.declined).toBe(4);
 });

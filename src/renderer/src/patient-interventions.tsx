@@ -343,6 +343,12 @@ const CARE_COORDINATION = {
       ),
     },
     {
+      name: 'SCI Supportive Care',
+      description:
+        'SCI Nutrition Counseling, Northwest Natural Health, Monroe Massage at SCI, Cancer Rehabilitation, Art & Music Therapy',
+      community: true,
+    },
+    {
       name: 'Behavioral, Safety Plan',
       description: BEHAVIORAL_AGREEMENT_DESCRIPTION,
       retired: true,
@@ -350,12 +356,6 @@ const CARE_COORDINATION = {
     {
       name: 'Behavioral Agreement',
       description: BEHAVIORAL_AGREEMENT_DESCRIPTION,
-    },
-    {
-      name: 'SCI Supportive Care',
-      description:
-        'SCI Nutrition Counseling, Northwest Natural Health, Monroe Massage at SCI, Cancer Rehabilitation, Art & Music Therapy',
-      community: true,
     },
   ]),
 };

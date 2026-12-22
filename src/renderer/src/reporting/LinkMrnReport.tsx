@@ -740,12 +740,16 @@ export class LinkMrnReport extends React.Component<LinkMrnReportProps, LinkMrnRe
 
     const inEffect = fixesInEffect(fixes);
     // a fix doesn't record the name; it's on the encounter the fix applies to
-    const patientNames = new Map(
-      (this.state.encounters ?? []).map((encounter) => [
-        encounter.uniqueId,
-        encounter.patientName,
-      ]),
+    const encountersById = new Map(
+      (this.state.encounters ?? []).map((encounter) => [encounter.uniqueId, encounter]),
     );
+    // fixes made before September 2020 record no date of birth: show the encounter's
+    const dateOfBirthOf = (fix: Fix) => {
+      const dateOfBirth = fix.dateOfBirth || encountersById.get(fix.uniqueId)?.dateOfBirth || '';
+      const parsed = dateOfBirth ? parseDate(dateOfBirth) : null;
+      // a date it can't read is still worth seeing
+      return parsed ? formatDisplay(parsed) : dateOfBirth;
+    };
     const { obfuscated } = this.state;
     const hide = (value: string, obfuscate: (value: string) => string) =>
       obfuscated && value ? obfuscate(value) : value;
@@ -790,19 +794,9 @@ export class LinkMrnReport extends React.Component<LinkMrnReportProps, LinkMrnRe
                   <Table.Cell>{formatDisplay(new Date(fix.createdAt))}</Table.Cell>
                   <Table.Cell>{fix.uniqueId}</Table.Cell>
                   <Table.Cell>
-                    {hide(patientNames.get(fix.uniqueId) ?? '', obfuscateString)}
+                    {hide(encountersById.get(fix.uniqueId)?.patientName ?? '', obfuscateString)}
                   </Table.Cell>
-                  <Table.Cell>
-                    {hide(
-                      fix.dateOfBirth
-                        ? (() => {
-                            const d = parseDate(fix.dateOfBirth);
-                            return d ? formatDisplay(d) : '';
-                          })()
-                        : '',
-                      obfuscateDate,
-                    )}
-                  </Table.Cell>
+                  <Table.Cell>{hide(dateOfBirthOf(fix), obfuscateDate)}</Table.Cell>
                   <Table.Cell>{hide(fix.providenceMrn ?? '', obfuscateNumber)}</Table.Cell>
                   <Table.Cell>{hide(fix.mrn ?? '', obfuscateNumber)}</Table.Cell>
                   <Table.Cell>

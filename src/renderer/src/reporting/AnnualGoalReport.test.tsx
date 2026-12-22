@@ -41,21 +41,58 @@ it('opens on the current year and switches to another', async () => {
 
   const zeros = (count: number) => Array.from({ length: count }, () => '0');
 
-  expect(rowText('Caryn Stewart')).toEqual(['Caryn Stewart', '1', ...zeros(11), '1', '1']);
+  // January through this month
+  const average = (1 / (new Date().getMonth() + 1)).toFixed(1);
+  expect(rowText('Caryn Stewart')).toEqual([
+    'Caryn Stewart',
+    '1',
+    ...zeros(11),
+    '1',
+    average,
+    '1',
+  ]);
   expect(screen.queryByText('Rebekah Wyse')).not.toBeInTheDocument();
 
   await act(async () => {
     fireEvent.click(screen.getByRole('option', { name: String(YEAR - 1) }));
   });
 
-  expect(rowText('Rebekah Wyse')).toEqual(['Rebekah Wyse', '0', '1', ...zeros(10), '1', '0']);
+  // February, Rebekah's first month, through December: 1 / 11
+  expect(rowText('Rebekah Wyse')).toEqual([
+    'Rebekah Wyse',
+    '0',
+    '1',
+    ...zeros(10),
+    '1',
+    '0.1',
+    '0',
+  ]);
   expect(rowText('All social workers')).toEqual([
     'All social workers',
     '0',
     '1',
     ...zeros(10),
     '1',
+    '0.1',
     '0',
   ]);
   expect(screen.queryByText('Caryn Stewart')).not.toBeInTheDocument();
+});
+
+it("shows only one social worker's own row", async () => {
+  vi.mocked(window.trackingTool.reportTransform).mockResolvedValue({
+    version: 'test',
+    json: JSON.stringify([
+      encounter('lindce2', `${YEAR}-01-15`, '5'),
+      encounter('birdre1', `${YEAR}-01-15`, '10'),
+    ]),
+  });
+
+  await act(async () => {
+    render(<AnnualGoalReport onlySocialWorker="Rebekah Wyse" />);
+  });
+
+  expect(screen.getByText('Rebekah Wyse')).toBeInTheDocument();
+  expect(screen.queryByText('Caryn Stewart')).not.toBeInTheDocument();
+  expect(screen.queryByText('All social workers')).not.toBeInTheDocument();
 });

@@ -88,6 +88,26 @@ it('shows who saw each patient and when their psychosocial was completed', async
   expect(bodyRows()[0]).toHaveTextContent('11/02/2026');
 });
 
+it('lists the latest entered of a day first, and every psychosocial date', async () => {
+  await renderReport([
+    encounter('lindce2', 1, { createdAt: { $$date: Date.UTC(2026, 10, 18, 9) } }),
+    encounter('lindce2', 2, {
+      createdAt: { $$date: Date.UTC(2026, 10, 18, 14) },
+      psychosocialCompleted: true,
+      psychosocialCompletedDate: '2026-11-18',
+    }),
+    encounter('lindce2', 2, {
+      encounterDate: '2026-03-02',
+      psychosocialCompleted: true,
+      psychosocialCompletedDate: '2026-03-02',
+    }),
+  ]);
+
+  expect(bodyRows()[0]).toHaveTextContent('Patient 002');
+  expect(bodyRows()[0]).toHaveTextContent('11/18/2026, 03/02/2026');
+  expect(bodyRows()[1]).toHaveTextContent('Patient 001');
+});
+
 it('shows 100 patients at a time', async () => {
   await renderReport(Array.from({ length: 150 }, (_, n) => encounter('lindce2', n)));
 

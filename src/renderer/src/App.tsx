@@ -28,6 +28,7 @@ import { PatientEncounter, PatientEncounterForm } from './forms/PatientEncounter
 import { StaffEncounter, StaffEncounterForm } from './forms/StaffEncounterForm';
 import { SupervisoryReport } from './reporting/SupervisoryReport';
 import { transformEncounter, transformEncounters } from '../../shared/transform';
+import { usernameToName } from '../../shared/usernames';
 
 function currentUserIn(users: string[]) {
   return users.indexOf(window.trackingTool.username) !== -1;
@@ -386,7 +387,12 @@ export class App extends React.Component<{}, AppState> {
         return <SupervisoryReport />;
 
       case Page.ReportAnnualGoal:
-        return <AnnualGoalReport />;
+        // everyone else sees only their own row; by name, since one person can have two usernames
+        return (
+          <AnnualGoalReport
+            onlySocialWorker={canSeeReporting() ? undefined : usernameToName(userName)}
+          />
+        );
 
       case Page.ReportInteractive:
       case Page.ReportOther: {
@@ -565,13 +571,10 @@ export class App extends React.Component<{}, AppState> {
             </div>
 
             {currentUserIn(['beau', 'lindce2']) && (
-              <>
-                <div className="spacer" />
-                <div className="navigation-button" onClick={this.handleLogClick}>
-                  <Icon name="file alternate outline" />
-                  Log
-                </div>
-              </>
+              <div className="navigation-button" onClick={this.handleLogClick}>
+                <Icon name="file alternate outline" />
+                Log
+              </div>
             )}
           </div>
 
@@ -637,15 +640,6 @@ export class App extends React.Component<{}, AppState> {
                     Supervisory Report
                   </div>
 
-                  <div
-                    className={className('navigation-button', {
-                      active: page === Page.ReportAnnualGoal,
-                    })}
-                    onClick={this.handleAnnualGoalReportClick}
-                  >
-                    Annual Goal Report
-                  </div>
-
                   {canSeeAuditReport() && (
                     <div
                       className={className('navigation-button', {
@@ -658,6 +652,16 @@ export class App extends React.Component<{}, AppState> {
                   )}
                 </>
               )}
+
+              {/* everyone; those who can't see reporting see only their own row */}
+              <div
+                className={className('navigation-button', {
+                  active: page === Page.ReportAnnualGoal,
+                })}
+                onClick={this.handleAnnualGoalReportClick}
+              >
+                Annual Goal Report
+              </div>
 
               <div className="spacer" />
             </div>

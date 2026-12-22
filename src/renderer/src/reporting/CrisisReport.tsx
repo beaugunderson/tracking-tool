@@ -80,7 +80,6 @@ export class CrisisReport extends React.Component<CrisisReportProps, CrisisRepor
               <Table.HeaderCell>Date</Table.HeaderCell>
               <Table.HeaderCell>Social Worker</Table.HeaderCell>
               <Table.HeaderCell>Providence MRN</Table.HeaderCell>
-              <Table.HeaderCell>MRN</Table.HeaderCell>
               <Table.HeaderCell>Patient Name</Table.HeaderCell>
               <Table.HeaderCell>Crises</Table.HeaderCell>
               <Table.HeaderCell>Location</Table.HeaderCell>
@@ -106,17 +105,6 @@ export class CrisisReport extends React.Component<CrisisReportProps, CrisisRepor
                     <Icon name="copy" />
                   </button>
                 </Table.Cell>
-                <Table.Cell>
-                  <button
-                    className="button-link"
-                    data-text={encounter.mrn}
-                    onClick={this.handleCopyClick}
-                    type="button"
-                  >
-                    {encounter.mrn === EXCLUDE_STRING_VALUE ? '' : encounter.mrn}{' '}
-                    <Icon name="copy" />
-                  </button>
-                </Table.Cell>
                 <Table.Cell>{encounter.patientName}</Table.Cell>
                 <Table.Cell>{reportedInterventions(encounter).join(', ')}</Table.Cell>
                 <Table.Cell>{encounter.location}</Table.Cell>
@@ -126,12 +114,14 @@ export class CrisisReport extends React.Component<CrisisReportProps, CrisisRepor
           </Table.Body>
         </Table>
 
-        <p>
-          Showing {Math.min(shown, encounters.length).toLocaleString()} of{' '}
-          {encounters.length.toLocaleString()} encounters
-        </p>
+        <div className="report-footer">
+          <p>
+            Showing {Math.min(shown, encounters.length).toLocaleString()} of{' '}
+            {encounters.length.toLocaleString()} encounters
+          </p>
 
-        {shown < encounters.length && <Button onClick={this.handleShowMore}>Show more</Button>}
+          {shown < encounters.length && <Button onClick={this.handleShowMore}>Show more</Button>}
+        </div>
       </>
     );
   }

@@ -274,6 +274,81 @@ it('counts each patient once, leaving out encounters without an MRN', async () =
   ).toEqual([{ age_bucket: '>= 65 years', patients: 1 }]);
 });
 
+describe('psychosocial completion', () => {
+  const psychosocial = async (rows: BaseRow[], selection: Partial<EncounterSelection> = {}) =>
+    (await encounterDatabase(rows, { ...ALL_ENCOUNTERS, ...selection })).query(
+      'SELECT mrn, encounter_date::VARCHAR AS date, psychosocial, psychosocial_days ' +
+        'FROM encounters ORDER BY mrn, encounter_date',
+    );
+
+  it("gives each patient's encounters the patient's status, from all of their encounters", async () => {
+    const rows = [
+      // completed on a later encounter, so the earlier one counts as completed too
+      row(patient({ _id: '1', mrn: '1001', encounterDate: '2026-10-01' })),
+      row(
+        patient({
+          _id: '2',
+          mrn: '1001',
+          encounterDate: '2026-11-01',
+          psychosocialCompleted: true,
+          psychosocialCompletedDate: '2026-10-20',
+        }),
+      ),
+      row(patient({ _id: '3', mrn: '1002', psychosocialCompleted: false })),
+      // saved before the field existed: neither
+      row(patient({ _id: '4', mrn: '1003' })),
+      row(other()),
+    ];
+
+    expect(await psychosocial(rows, { dateFrom: '2026-10-01', dateTo: '2026-10-31' })).toEqual([
+      { mrn: '1001', date: '2026-10-01', psychosocial: 'Completed', psychosocial_days: null },
+    ]);
+    expect((await psychosocial(rows)).map((each) => each.psychosocial)).toEqual([
+      'Completed',
+      'Completed',
+      'Not completed',
+      null,
+      null,
+    ]);
+  });
+
+  it('buckets the days from first encounter to completion for patients first seen since 2027', async () => {
+    const completed = (mrn: string, first: string, done: string) => [
+      row(patient({ _id: `${mrn}a`, mrn, encounterDate: first })),
+      row(
+        patient({
+          _id: `${mrn}b`,
+          mrn,
+          encounterDate: '2027-06-01',
+          psychosocialCompleted: true,
+          psychosocialCompletedDate: done,
+        }),
+      ),
+    ];
+
+    const rows = [
+      ...completed('1001', '2027-01-04', '2027-01-04'),
+      ...completed('1002', '2027-01-04', '2027-01-11'),
+      ...completed('1003', '2027-01-04', '2027-01-12'),
+      ...completed('1004', '2027-01-04', '2027-05-01'),
+      ...completed('1005', '2027-01-04', '2026-12-01'),
+      // first seen before 2027
+      ...completed('1006', '2026-12-31', '2027-01-04'),
+    ];
+
+    const days = (await psychosocial(rows)).filter((each) => each.date === '2027-06-01');
+
+    expect(days.map((each) => [each.mrn, each.psychosocial_days])).toEqual([
+      ['1001', 'Same day'],
+      ['1002', '1-7 days'],
+      ['1003', '8-14 days'],
+      ['1004', 'Over 90 days'],
+      ['1005', 'Before first encounter'],
+      ['1006', null],
+    ]);
+  });
+});
+
 it('selecting an Other category leaves no patient data in any column', async () => {
   const db = await encounterDatabase([row(patient()), row(patient({ _id: '2' })), row(other())]);
 
@@ -399,8 +474,10 @@ it('loads rows into a table of the declared column types and values', async () =
     `SELECT * REPLACE (strftime(encounter_date, '%Y-%m-%d') AS encounter_date)
      FROM encounters ORDER BY encounter_date`,
   );
-  // the base table's selection column stays behind
-  expect(loaded).toEqual(rows.map((each) => omit(each, 'documentation_only')));
+  // the base table's selection columns stay behind
+  expect(loaded).toEqual(
+    rows.map((each) => omit(each, ['documentation_only', 'psychosocial_date'])),
+  );
 });
 
 it('loads multibyte text, early dates and NULLs between values', async () => {

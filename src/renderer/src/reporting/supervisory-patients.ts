@@ -1,6 +1,6 @@
 import { EXCLUDE_STRING_VALUE, type TransformedEncounter } from '../../../shared/transform';
 import { format } from 'date-fns';
-import { groupBy, maxBy, orderBy, sumBy, uniq } from 'lodash';
+import { groupBy, orderBy, sumBy, uniq } from 'lodash';
 import { parseDate } from '../../../shared/date-utils';
 import { usernameToName } from '../../../shared/usernames';
 
@@ -10,12 +10,36 @@ export interface SupervisoryPatient {
   providenceMrn: string;
   /** 'yyyy-MM-dd' */
   lastEncounterDate: string;
+  /** When the last encounter was entered, in milliseconds; 0 when that wasn't recorded. */
+  lastEncounterEntered: number;
   encounters: number;
   minutes: number;
   /** Everyone who saw the patient, most recently first. */
   socialWorkers: string[];
-  /** The latest psychosocial completion date, 'yyyy-MM-dd', or '' when none was recorded. */
-  psychosocialCompletedDate: string;
+  /** Every distinct psychosocial completion date, 'yyyy-MM-dd', newest first. */
+  psychosocialCompletedDates: string[];
+}
+
+/** Last seen first; among patients last seen the same day, the last entered first, then by name. */
+export const LAST_ENCOUNTER_ORDER = ['lastEncounterDate', 'lastEncounterEntered', 'patientName'];
+
+/** When an encounter was entered: NeDB's createdAt, as a Date, `{ $$date }` or milliseconds. */
+function enteredAt(encounter: TransformedEncounter): number {
+  const { createdAt } = encounter as { createdAt?: unknown };
+
+  if (createdAt instanceof Date) {
+    return createdAt.getTime();
+  }
+
+  if (createdAt && typeof createdAt === 'object' && '$$date' in createdAt) {
+    return Number((createdAt as { $$date: unknown }).$$date) || 0;
+  }
+
+  if (typeof createdAt === 'number' || typeof createdAt === 'string') {
+    return new Date(createdAt).getTime() || 0;
+  }
+
+  return 0;
 }
 
 const isPatientEncounter = (encounter: TransformedEncounter) =>
@@ -27,7 +51,7 @@ const socialWorkerName = (encounter: TransformedEncounter) =>
 const withoutExcluded = (mrn?: string) => (!mrn || mrn === EXCLUDE_STRING_VALUE ? '' : mrn);
 
 /** The patient's MRN, or their name and date of birth when they have none. */
-function patientKey(encounter: TransformedEncounter) {
+export function patientKey(encounter: TransformedEncounter) {
   return (
     withoutExcluded(encounter.providenceOrSwedishMrn) ||
     `${(encounter.patientName ?? '').trim().toLowerCase()}|${encounter.formattedDateOfBirth ?? ''}`
@@ -41,15 +65,15 @@ export function socialWorkerNames(encounters: TransformedEncounter[]): string[] 
   );
 }
 
-/** The latest psychosocial completion date among `encounters`, as 'yyyy-MM-dd', or ''. */
-function psychosocialCompletedDate(encounters: TransformedEncounter[]) {
+/** The distinct psychosocial completion dates among `encounters`, as 'yyyy-MM-dd', newest first. */
+function psychosocialCompletedDates(encounters: TransformedEncounter[]) {
   const dates = encounters
     .filter((encounter) => encounter.psychosocialCompleted === true)
     .map((encounter) => parseDate(String(encounter.psychosocialCompletedDate ?? '')))
     .filter((date): date is Date => date !== null)
     .map((date) => format(date, 'yyyy-MM-dd'));
 
-  return dates.sort().at(-1) ?? '';
+  return uniq(dates).sort().reverse();
 }
 
 /**
@@ -72,7 +96,7 @@ export function supervisoryPatients(
       return [];
     }
 
-    const latest = maxBy(counted, 'encounterDate')!;
+    const latest = orderBy(counted, ['encounterDate', enteredAt], ['desc', 'desc'])[0];
     const newestFirst = orderBy(all, 'encounterDate', 'desc');
 
     return [
@@ -81,13 +105,14 @@ export function supervisoryPatients(
         patientName: latest.patientName ?? '',
         providenceMrn: withoutExcluded(latest.providenceMrn),
         lastEncounterDate: latest.encounterDate,
+        lastEncounterEntered: enteredAt(latest),
         encounters: counted.length,
         minutes: sumBy(counted, 'parsedTimeSpent'),
         socialWorkers: uniq(newestFirst.map(socialWorkerName)),
-        psychosocialCompletedDate: psychosocialCompletedDate(all),
+        psychosocialCompletedDates: psychosocialCompletedDates(all),
       },
     ];
   });
 
-  return orderBy(patients, ['lastEncounterDate', 'patientName'], ['desc', 'asc']);
+  return orderBy(patients, LAST_ENCOUNTER_ORDER, ['desc', 'desc', 'asc']);
 }

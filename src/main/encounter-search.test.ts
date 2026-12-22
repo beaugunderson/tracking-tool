@@ -8,6 +8,8 @@ const ENCOUNTERS = [
     encounterDate: '2026-11-18',
     patientName: 'Example, Pat',
     md: ['Alassas, Mohamed', 'Agena, Joanna'],
+    providenceMrn: '60000000001',
+    mrn: '1000000001',
   },
   {
     _id: 'one-provider',
@@ -15,6 +17,7 @@ const ENCOUNTERS = [
     encounterDate: '2026-11-19',
     patientName: 'Sample, Sam',
     md: ['Agena, Joanna'],
+    providenceMrn: '60000000002',
   },
   { _id: 'community', encounterType: 'community', encounterDate: '2026-11-18' },
   { _id: 'no-type', patientName: 'Example, Pat' },
@@ -32,6 +35,12 @@ it('finds every encounter that has a type when nothing is searched for', async (
   expect(
     await search({ encounterType: 'All', patientNamePattern: '', providerPattern: '' }),
   ).toEqual(['community', 'one-provider', 'two-providers']);
+});
+
+it('finds encounters by the whole of either MRN', async () => {
+  expect(await search({ providenceMrn: '60000000002' })).toEqual(['one-provider']);
+  expect(await search({ mrn: '1000000001' })).toEqual(['two-providers']);
+  expect(await search({ providenceMrn: '6000000000' })).toEqual([]);
 });
 
 it('finds encounters by part of any of their providers, ignoring case', async () => {

@@ -3,7 +3,7 @@ import Debug from 'debug';
 import Mousetrap from 'mousetrap';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ageInYears, formatDatabase, formatDisplay, parseDate } from '../../../shared/date-utils';
-import { chain, isEmpty, isNaN, pick } from 'lodash';
+import { chain, isEmpty, isNaN, maxBy, pick } from 'lodash';
 import {
   Checkbox,
   Confirm,
@@ -218,6 +218,17 @@ type PatientOption = Record<string, unknown> & {
   value: string;
 };
 
+/** A whole MRN, as validation requires it. */
+const MRN_PATTERNS = {
+  providenceMrn: /^600\d{8}$/,
+  mrn: /^100\d{7}$/,
+};
+
+function formatDateOfBirth(doc: PatientEncounter) {
+  const parsed = parseDate(doc.dateOfBirth);
+  return parsed ? formatDisplay(parsed) : doc.dateOfBirth;
+}
+
 const RE_NUMERIC = /^\d+$/;
 const isNumeric = (string: string) => RE_NUMERIC.test(string);
 
@@ -268,11 +279,11 @@ function UnwrappedPatientEncounterForm({
         }
       });
 
-      if (values.mrn && !/^100\d{7}$/.test(values.mrn)) {
+      if (values.mrn && !MRN_PATTERNS.mrn.test(values.mrn)) {
         errors.mrn = 'If Swedish MRN is provided it must start with 100 followed by 7 digits';
       }
 
-      if (!/^600\d{8}$/.test(values.providenceMrn)) {
+      if (!MRN_PATTERNS.providenceMrn.test(values.providenceMrn)) {
         errors.providenceMrn =
           'Providence MRN is required and must start with 600 followed by 8 digits';
       }
@@ -523,6 +534,62 @@ function UnwrappedPatientEncounterForm({
     [setFieldValue],
   );
 
+  // a patient this user already tracked, whose MRN was just typed in for a new patient
+  const [existingPatient, setExistingPatient] = useState<PatientEncounter | null>(null);
+  const [declinedMrns] = useState(() => new Set<string>());
+
+  const isNewPatient =
+    !encounter &&
+    Boolean(values.patientName) &&
+    !patientOptions[Number(patientNameIndex)]?.['data-encounter'];
+
+  const handleMrnChange = useCallback(
+    async (e: React.SyntheticEvent, data: { name?: string; value?: string }) => {
+      handleChangeTrimmed(e, data);
+
+      const field = data.name as 'mrn' | 'providenceMrn';
+      const value = (data.value || '').trim();
+
+      if (!isNewPatient || !MRN_PATTERNS[field].test(value) || declinedMrns.has(value)) {
+        return;
+      }
+
+      const docs = (await window.trackingTool.dbSearch({
+        encounterType: 'Patient',
+        [field]: value,
+      })) as PatientEncounter[];
+      const latest = maxBy(docs, 'encounterDate');
+
+      if (latest) {
+        setExistingPatient(latest);
+      }
+    },
+    [handleChangeTrimmed, isNewPatient, declinedMrns],
+  );
+
+  const keepNewPatient = useCallback(() => {
+    if (existingPatient) {
+      declinedMrns.add(values.providenceMrn).add(values.mrn);
+    }
+    setExistingPatient(null);
+  }, [existingPatient, declinedMrns, values.providenceMrn, values.mrn]);
+
+  const switchToExistingPatient = useCallback(() => {
+    if (!existingPatient) {
+      return;
+    }
+
+    // the existing patient replaces the one just added
+    setPatientOptions((options) =>
+      indexValues([
+        docToOption(existingPatient),
+        ...options.filter((option) => option.value !== patientNameIndex),
+      ]),
+    );
+    updatePatientIndexAndValue('0', existingPatient, existingPatient.patientName);
+    setExistingPatient(null);
+  }, [existingPatient, patientNameIndex, updatePatientIndexAndValue]);
+
   const handleLocationChange = useCallback(
     (_e: React.SyntheticEvent, data: { value?: string | string[] | boolean }) => {
       setFieldValue('location', data.value);
@@ -768,7 +835,7 @@ function UnwrappedPatientEncounterForm({
           label="Providence MRN"
           name="providenceMrn"
           onBlur={handleBlur}
-          onChange={handleChangeTrimmed}
+          onChange={handleMrnChange}
           value={values.providenceMrn}
         />
 
@@ -780,7 +847,7 @@ function UnwrappedPatientEncounterForm({
           label="MRN"
           name="mrn"
           onBlur={handleBlur}
-          onChange={handleChangeTrimmed}
+          onChange={handleMrnChange}
           value={values.mrn}
         />
 
@@ -966,6 +1033,25 @@ function UnwrappedPatientEncounterForm({
         onCancel={cancelConfirmation}
         onConfirm={submitForm}
         open={confirmingInactiveMd}
+      />
+
+      <Confirm
+        cancelButton="Keep the new patient"
+        confirmButton={`Switch to ${existingPatient?.patientName ?? ''}`}
+        content={
+          existingPatient && (
+            <div className="content">
+              You&apos;ve tracked <strong>{existingPatient.patientName}</strong>
+              {existingPatient.dateOfBirth && (
+                <> (born {formatDateOfBirth(existingPatient)})</>
+              )}{' '}
+              with this MRN before. Switch to that patient for this encounter?
+            </div>
+          )
+        }
+        onCancel={keepNewPatient}
+        onConfirm={switchToExistingPatient}
+        open={existingPatient !== null}
       />
 
       <SubmitButtons

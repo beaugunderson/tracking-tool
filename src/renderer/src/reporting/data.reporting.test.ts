@@ -469,6 +469,11 @@ describe('transformEncounter', () => {
       expect(transformEncounter(enc).tests).toContain('PHQ');
     });
 
+    it('includes Other Assessment when flagged', () => {
+      const enc = makeEncounter({ otherAssessment: true });
+      expect(transformEncounter(enc).tests).toEqual(['Other Assessment']);
+    });
+
     it('includes multiple tests', () => {
       const enc = makeEncounter({
         phq: true,

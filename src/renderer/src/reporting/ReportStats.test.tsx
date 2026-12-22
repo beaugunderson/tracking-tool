@@ -2,7 +2,8 @@ import { encounterDatabase, startDatabase } from './duckdb-node';
 
 beforeAll(startDatabase);
 import { encounterRow } from './encounter-table';
-import { totalsQuery } from './ReportStats';
+import { render, screen } from '@testing-library/react';
+import { ReportStats, totalsQuery } from './ReportStats';
 import { transformEncounter } from '../../../shared/transform';
 
 const OPTIONS = {
@@ -70,4 +71,27 @@ it('counts transplant and LEP patients once each', async () => {
 
   const [totals] = db.query(totalsQuery([]).toString());
   expect([totals.transplantPatients, totals.lepPatients]).toEqual([2, 2]);
+});
+
+it('shows total hours in whole hours', () => {
+  render(
+    <ReportStats
+      patients={false}
+      totals={{
+        encounters: 3,
+        patientEncounters: 0,
+        patientMinutes: 0,
+        patients: 0,
+        interventionTechniques: 0,
+        interventions: 0,
+        // 760.3 hours
+        minutes: 45618,
+        encounterDays: 2,
+        transplantPatients: 0,
+        lepPatients: 0,
+      }}
+    />,
+  );
+
+  expect(screen.getByText('Total hours').previousSibling).toHaveTextContent(/^760$/);
 });

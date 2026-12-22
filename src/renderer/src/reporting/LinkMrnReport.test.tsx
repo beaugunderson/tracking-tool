@@ -45,6 +45,45 @@ it("names each fix's patient in the Show Fixes view, hidden when results are obf
   expect(screen.queryByText('Example, Pat')).not.toBeInTheDocument();
 });
 
+it("shows the encounter's date of birth for a fix that records none", async () => {
+  const encounter = transformEncounter({
+    _id: 'e1',
+    username: 'alice',
+    encounterDate: '2026-11-18',
+    encounterType: 'patient',
+    timeSpent: '30',
+    patientName: 'Example, Pat',
+    dateOfBirth: '1960-05-04',
+    providenceMrn: '60000000001',
+  });
+  vi.mocked(window.trackingTool.reportTransform).mockResolvedValue({
+    version: 'test',
+    json: JSON.stringify([projectEncounter(encounter)]),
+  });
+  vi.mocked(window.trackingTool.fixesGetAll).mockResolvedValue([
+    // fixes made before fixes recorded dates of birth
+    { _id: 'f1', uniqueId: 'alice-e1', createdAt: new Date(2019, 10, 19), providenceMrn: '6001' },
+    {
+      _id: 'f2',
+      uniqueId: 'alice-e1',
+      createdAt: new Date(2026, 10, 20),
+      providenceMrn: '6002',
+      dateOfBirth: '1960-06-07',
+    },
+  ]);
+
+  await act(async () => {
+    render(<LinkMrnReport />);
+  });
+  await act(async () => {
+    fireEvent.click(checkboxInput('Show Fixes'));
+  });
+
+  const rowFor = (mrn: string) => screen.getByText(mrn).closest('tr')!;
+  expect(rowFor('6001')).toHaveTextContent('05/04/1960');
+  expect(rowFor('6002')).toHaveTextContent('06/07/1960');
+});
+
 it("marks each encounter's newest fix as the one in effect", () => {
   const fixes = [
     { _id: 'aaa', uniqueId: 'alice-e1', createdAt: new Date(2000) },

@@ -2,10 +2,28 @@ div.mosaic-chart {
   float: left;
 }
 
+/* four equal columns; the social worker chart fills the last one beside three rows */
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-items: start;
+}
+
+.chart-grid > #user-chart {
+  grid-column: 4;
+  grid-row: 1 / span 3;
+}
+
+/* Transplant and LEP patients, side by side in a chart's place */
+.ui.statistics.report-stats.filter-stats {
+  grid-template-columns: repeat(2, 1fr);
+  margin: 1.5em 1em 0 0;
+}
+
 /* equal columns that wrap as the window narrows; long labels wrap inside their own column */
 .ui.statistics.report-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 1em 1.5em;
   margin: 1em 0 0.75em;
 }
@@ -107,6 +125,15 @@ div.mosaic-chart {
 
 .short-label {
   margin-left: 1em;
+}
+
+/* Current year and All dates, spaced from the date inputs before them */
+.button-row .ui.button.date-preset {
+  margin-left: 1em;
+}
+
+.button-row .ui.button.date-preset + .ui.button.date-preset {
+  margin-left: 0.5em;
 }
 
 .short-label input {

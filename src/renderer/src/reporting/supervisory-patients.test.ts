@@ -82,10 +82,12 @@ it('lists everyone who saw the patient, most recent first, even when filtered to
   expect(supervisoryPatients(encounters, 'Rebekah Wyse')[0].socialWorkers).toEqual(expected);
 });
 
-it("gives the latest psychosocial completion date from any of the patient's encounters", () => {
+it("gives every psychosocial completion date from any of the patient's encounters, newest first", () => {
   const encounters = [
     encounter({ psychosocialCompleted: true, psychosocialCompletedDate: '3/4/2025' }),
     encounter({ psychosocialCompleted: true, psychosocialCompletedDate: '01/02/2026' }),
+    // the same date, carried forward to a later encounter
+    encounter({ psychosocialCompleted: true, psychosocialCompletedDate: '2026-01-02' }),
     encounter({ username: 'birdre1', psychosocialCompleted: false }),
     encounter({ ...SAM }),
   ];
@@ -93,12 +95,32 @@ it("gives the latest psychosocial completion date from any of the patient's enco
   expect(
     supervisoryPatients(encounters, 'Rebekah Wyse').map((patient) => [
       patient.patientName,
-      patient.psychosocialCompletedDate,
+      patient.psychosocialCompletedDates,
     ]),
-  ).toEqual([['Example, Pat', '2026-01-02']]);
+  ).toEqual([['Example, Pat', ['2026-01-02', '2025-03-04']]]);
   expect(
-    supervisoryPatients(encounters).map((patient) => patient.psychosocialCompletedDate),
-  ).toEqual(expect.arrayContaining(['', '2026-01-02']));
+    supervisoryPatients(encounters).map((patient) => patient.psychosocialCompletedDates),
+  ).toEqual(expect.arrayContaining([[], ['2026-01-02', '2025-03-04']]));
+});
+
+it('orders patients last seen on the same day by when those encounters were entered', () => {
+  const day = (hour: number) => ({ $$date: Date.UTC(2026, 10, 18, hour) });
+  const patients = supervisoryPatients([
+    encounter({ patientName: 'Able, Ann', providenceMrn: '60000000003', createdAt: day(9) }),
+    encounter({ patientName: 'Cole, Cy', providenceMrn: '60000000004', createdAt: day(15) }),
+    encounter({ patientName: 'Bell, Bo', providenceMrn: '60000000005', createdAt: day(11) }),
+    // no entry time: after those that have one, by name
+    encounter({ patientName: 'Dale, Di', providenceMrn: '60000000006' }),
+    encounter({ patientName: 'Abbot, Al', providenceMrn: '60000000007' }),
+  ]);
+
+  expect(patients.map((patient) => patient.patientName)).toEqual([
+    'Cole, Cy',
+    'Bell, Bo',
+    'Able, Ann',
+    'Abbot, Al',
+    'Dale, Di',
+  ]);
 });
 
 it('counts only patient encounters', () => {

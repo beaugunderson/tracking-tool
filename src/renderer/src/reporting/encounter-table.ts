@@ -9,6 +9,10 @@ import {
   EVERYONE_ELSE,
   HIDDEN_INTERVENTIONS,
   MAX_INTERVENTIONS_BUCKET,
+  PSYCHOSOCIAL_COMPLETED,
+  PSYCHOSOCIAL_DAYS_BUCKETS,
+  PSYCHOSOCIAL_DAYS_SINCE,
+  PSYCHOSOCIAL_NOT_COMPLETED,
 } from '../../../shared/encounter-row';
 import type { Coordinator } from '@uwdata/mosaic-core';
 
@@ -24,6 +28,9 @@ export {
   INTERVENTION_TECHNIQUES,
   LEP_PATIENT,
   MAX_INTERVENTIONS_BUCKET,
+  PSYCHOSOCIAL_COMPLETED,
+  PSYCHOSOCIAL_DAYS_ORDER,
+  PSYCHOSOCIAL_NOT_COMPLETED,
   TIME_BIN_MAX,
   TIME_BIN_WIDTH,
   TRANSPLANT_PATIENT,
@@ -124,12 +131,46 @@ export function selectEncountersSql({
     );
   }
 
-  const replace = replacements.length > 0 ? ` REPLACE (${replacements.join(', ')})` : '';
+  replacements.push(
+    'patient_psychosocial AS psychosocial',
+    'patient_psychosocial_days AS psychosocial_days',
+  );
+
   const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
 
   return (
     `CREATE OR REPLACE TABLE ${ENCOUNTER_TABLE} AS ` +
-    `SELECT * EXCLUDE (documentation_only)${replace} FROM ${BASE_TABLE}${where}`
+    'SELECT * EXCLUDE (documentation_only, psychosocial_date, patient_psychosocial, ' +
+    `patient_psychosocial_days) REPLACE (${replacements.join(', ')}) ` +
+    `FROM (${patientPsychosocialSql()})${where}`
+  );
+}
+
+/**
+ * The base table with each encounter's patient's psychosocial status and days-to-completion
+ * bucket, from all of the patient's encounters before the selection narrows them: a patient
+ * completed on a later encounter is completed on the earlier ones too.
+ */
+function patientPsychosocialSql(): string {
+  const days =
+    "date_diff('day', min(encounter_date) OVER patient, min(psychosocial_date) OVER patient)";
+  const buckets = PSYCHOSOCIAL_DAYS_BUCKETS.map(([label, upTo]) =>
+    Number.isFinite(upTo)
+      ? `WHEN ${days} <= ${upTo} THEN ${quote(label)}`
+      : `ELSE ${quote(label)}`,
+  ).join(' ');
+
+  return (
+    'SELECT *, ' +
+    `CASE WHEN mrn IS NULL THEN NULL ` +
+    `WHEN bool_or(psychosocial = ${quote(PSYCHOSOCIAL_COMPLETED)}) OVER patient ` +
+    `THEN ${quote(PSYCHOSOCIAL_COMPLETED)} ` +
+    `WHEN count(psychosocial) OVER patient > 0 THEN ${quote(PSYCHOSOCIAL_NOT_COMPLETED)} ` +
+    'END AS patient_psychosocial, ' +
+    'CASE WHEN mrn IS NULL OR min(psychosocial_date) OVER patient IS NULL ' +
+    `OR min(encounter_date) OVER patient < ${quote(PSYCHOSOCIAL_DAYS_SINCE)} THEN NULL ` +
+    `${buckets} END AS patient_psychosocial_days ` +
+    `FROM ${BASE_TABLE} WINDOW patient AS (PARTITION BY mrn)`
   );
 }
 

@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Dropdown, Table } from 'semantic-ui-react';
 import { formatDisplay, parseDate } from '../../../shared/date-utils';
-import { orderBy } from 'lodash';
-import { PageLoader } from '../components/PageLoader';
 import {
+  LAST_ENCOUNTER_ORDER,
   socialWorkerNames,
   type SupervisoryPatient,
   supervisoryPatients,
 } from './supervisory-patients';
+import { orderBy } from 'lodash';
+import { PageLoader } from '../components/PageLoader';
 import { transform } from './load-encounters';
 import type { ReportProgress, TransformedEncounter } from '../../../shared/transform';
 
@@ -33,12 +34,19 @@ const DEFAULT_SORT = {
   direction: 'descending' as Direction,
 };
 
-/** `patients` by `column`; ties keep their order, most recently seen first. */
+/**
+ * `patients` by `column`; ties keep their order, most recently seen first. Last Encounter breaks
+ * same-day ties by when the encounters were entered, then by patient name.
+ */
 function sortPatients(
   patients: SupervisoryPatient[],
   { column, direction }: { column: SortColumn; direction: Direction },
 ) {
-  return orderBy(patients, [column], [direction === 'ascending' ? 'asc' : 'desc']);
+  const order = direction === 'ascending' ? 'asc' : 'desc';
+
+  return column === 'lastEncounterDate'
+    ? orderBy(patients, LAST_ENCOUNTER_ORDER, [order, order, 'asc'])
+    : orderBy(patients, [column], [order]);
 }
 
 /** Patients by how recently they were seen, for everyone or for one social worker. */
@@ -143,8 +151,7 @@ export function SupervisoryReport() {
               <Table.Cell>{patient.providenceMrn}</Table.Cell>
               <Table.Cell>{patient.socialWorkers.join(', ')}</Table.Cell>
               <Table.Cell>
-                {patient.psychosocialCompletedDate &&
-                  formatEncounterDate(patient.psychosocialCompletedDate)}
+                {patient.psychosocialCompletedDates.map(formatEncounterDate).join(', ')}
               </Table.Cell>
               <Table.Cell textAlign="right">{patient.encounters}</Table.Cell>
               <Table.Cell textAlign="right">{formatMinutes(patient.minutes)}</Table.Cell>
@@ -153,12 +160,14 @@ export function SupervisoryReport() {
         </Table.Body>
       </Table>
 
-      <p>
-        Showing {Math.min(shown, patients.length).toLocaleString()} of{' '}
-        {patients.length.toLocaleString()} patients
-      </p>
+      <div className="report-footer">
+        <p>
+          Showing {Math.min(shown, patients.length).toLocaleString()} of{' '}
+          {patients.length.toLocaleString()} patients
+        </p>
 
-      {shown < patients.length && <Button onClick={handleShowMore}>Show more</Button>}
+        {shown < patients.length && <Button onClick={handleShowMore}>Show more</Button>}
+      </div>
     </>
   );
 }

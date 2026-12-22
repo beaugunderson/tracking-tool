@@ -8,13 +8,20 @@ import {
 
 const log = { debug: (...args: unknown[]) => window.trackingTool.logDebug(...args) };
 import { FIRST_TRACKING_DATE, OLDEST_POSSIBLE_AGE } from '../constants';
-import { formatDisplay } from '../../../shared/date-utils';
+import { formatDisplay, parseDate } from '../../../shared/date-utils';
 import { Icon, Table } from 'semantic-ui-react';
 import { isAfter, isBefore, subYears } from 'date-fns';
 import { PageLoader } from '../components/PageLoader';
+import { REPEAT_THRESHOLD, sameDayRepeats } from './repeat-encounters';
 import { sortBy } from 'lodash';
 import { transform } from './load-encounters';
 import { usernameToName } from '../../../shared/usernames';
+
+function formatEncounterDate(date: string) {
+  const parsed = parseDate(date);
+
+  return parsed ? formatDisplay(parsed) : date;
+}
 
 interface DataAuditReportProps {}
 
@@ -109,8 +116,55 @@ export class DataAuditReport extends React.Component<DataAuditReportProps, DataA
       'parsedEncounterDate',
     ).reverse();
 
+    const repeats = sameDayRepeats(encounters);
+
     return (
       <>
+        {/* first, since the abnormal entries below can run to many pages */}
+        <h2>
+          {repeats.length} {repeats.length === 1 ? 'day' : 'days'} a social worker logged one
+          patient {REPEAT_THRESHOLD} or more times
+        </h2>
+
+        {repeats.length > 0 && (
+          <Table className="same-day-repeats">
+            <Table.Header>
+              <Table.Row>
+                <Table.HeaderCell>Social Worker</Table.HeaderCell>
+                <Table.HeaderCell>Encounter Date</Table.HeaderCell>
+                <Table.HeaderCell>Patient Name</Table.HeaderCell>
+                <Table.HeaderCell>Providence MRN</Table.HeaderCell>
+                <Table.HeaderCell textAlign="right">Encounters</Table.HeaderCell>
+                <Table.HeaderCell textAlign="right">Minutes</Table.HeaderCell>
+              </Table.Row>
+            </Table.Header>
+
+            <Table.Body>
+              {repeats.map((repeat) => (
+                <Table.Row
+                  key={`${repeat.socialWorker}|${repeat.encounterDate}|${repeat.providenceMrn}|${repeat.patientName}`}
+                >
+                  <Table.Cell>{repeat.socialWorker}</Table.Cell>
+                  <Table.Cell>{formatEncounterDate(repeat.encounterDate)}</Table.Cell>
+                  <Table.Cell>{repeat.patientName}</Table.Cell>
+                  <Table.Cell>
+                    <button
+                      className="button-link"
+                      data-text={repeat.providenceMrn}
+                      onClick={this.handleCopyClick}
+                      type="button"
+                    >
+                      {repeat.providenceMrn} <Icon name="copy" />
+                    </button>
+                  </Table.Cell>
+                  <Table.Cell textAlign="right">{repeat.encounters}</Table.Cell>
+                  <Table.Cell textAlign="right">{repeat.minutes}</Table.Cell>
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </Table>
+        )}
+
         <h2>{abnormalEncounters.length} abnormal entries</h2>
 
         <Table>

@@ -186,6 +186,80 @@ it('starts unchecked for a patient whose encounters have no psychosocial fields'
   expect(dateInput()).toBeNull();
 });
 
+/** Adds a patient nobody has tracked, then types in `providenceMrn`. */
+async function addPatientWithMrn(providenceMrn: string, existing: PatientEncounter[]) {
+  await renderForm();
+
+  const search = document.querySelector<HTMLInputElement>('input.search')!;
+  await act(async () => {
+    fireEvent.change(search, { target: { value: 'Newname, Ned' } });
+  });
+  await act(async () => {
+    fireEvent.click(await screen.findByText('Newname, Ned', { selector: '[role="option"] b' }));
+  });
+
+  vi.mocked(window.trackingTool.dbSearch).mockResolvedValue(existing);
+  await act(async () => {
+    fireEvent.change(document.querySelector('#input-providence-mrn')!, {
+      target: { value: providenceMrn },
+    });
+  });
+}
+
+const fieldValue = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)!.value;
+
+it('offers to switch a new patient to the one already tracked with the MRN typed in', async () => {
+  await addPatientWithMrn('60000000000', [savedEncounter({ dateOfBirth: '1960-05-04' })]);
+
+  expect(vi.mocked(window.trackingTool.dbSearch)).toHaveBeenLastCalledWith({
+    encounterType: 'Patient',
+    providenceMrn: '60000000000',
+  });
+  expect(screen.getByText(/with this MRN before/)).toHaveTextContent(
+    "You've tracked Example, Pat (born 05/04/1960) with this MRN before.",
+  );
+
+  await act(async () => {
+    fireEvent.click(screen.getByText('Switch to Example, Pat'));
+  });
+
+  expect(screen.queryByText(/with this MRN before/)).not.toBeInTheDocument();
+  expect(document.querySelector('[role="combobox"] .divider.text')).toHaveTextContent(
+    'Example, Pat',
+  );
+  expect(fieldValue('input-date-of-birth')).toBe('1960-05-04');
+});
+
+it('keeps the new patient when asked, and does not ask again for that MRN', async () => {
+  await addPatientWithMrn('60000000000', [savedEncounter()]);
+
+  await act(async () => {
+    fireEvent.click(screen.getByText('Keep the new patient'));
+  });
+
+  expect(screen.queryByText(/with this MRN before/)).not.toBeInTheDocument();
+  expect(fieldValue('input-providence-mrn')).toBe('60000000000');
+
+  await act(async () => {
+    fireEvent.change(document.querySelector('#input-providence-mrn')!, {
+      target: { value: '6000000000' },
+    });
+  });
+  await act(async () => {
+    fireEvent.change(document.querySelector('#input-providence-mrn')!, {
+      target: { value: '60000000000' },
+    });
+  });
+
+  expect(screen.queryByText(/with this MRN before/)).not.toBeInTheDocument();
+});
+
+it('does not ask when the MRN belongs to nobody tracked', async () => {
+  await addPatientWithMrn('60000000009', []);
+
+  expect(screen.queryByText(/with this MRN before/)).not.toBeInTheDocument();
+});
+
 const interventionInput = (fieldName: string) =>
   document.querySelector<HTMLInputElement>(`input[name="${fieldName}"]`);
 

@@ -71,8 +71,13 @@ body {
   width: 50px;
 }
 
+// spaced like the checkbox fields around it (.ui.form .grouped.fields .field); the row keeps a
+// checkbox's height, so the taller score box beside a checked one doesn't push the rows apart
 .score-field-wrapper {
-  margin-bottom: 0.25em;
+  align-items: center;
+  display: flex;
+  height: 20px;
+  margin: 0.5em 0;
   padding: 0;
 
   .error.score-field {
@@ -238,6 +243,12 @@ $button-spacer: color.adjust($button-color, $lightness: 10%);
 
 .clear {
   clear: both;
+}
+
+// #page-body has a fixed height, so its bottom padding ends at the window's edge rather than
+// below a long table; the end of a paged report carries its own
+.report-footer {
+  padding-bottom: 2em;
 }
 
 .find-box {

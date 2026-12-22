@@ -257,6 +257,10 @@ export function transformEncounter(
     tests.push('PHQ');
   }
 
+  if (encounter.otherAssessment) {
+    tests.push('Other Assessment');
+  }
+
   let gadScoreLabel: string | undefined;
   let mocaScoreLabel: string | undefined;
   let phqScoreLabel: string | undefined;

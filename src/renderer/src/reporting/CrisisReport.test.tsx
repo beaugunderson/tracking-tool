@@ -62,3 +62,13 @@ it('shows 100 encounters at a time', async () => {
   expect(bodyRows()).toHaveLength(150);
   expect(screen.queryByText('Show more')).not.toBeInTheDocument();
 });
+
+it('shows the Providence MRN and no other MRN column', async () => {
+  await renderReport([encounter(1, { mrn: '1001234567', providenceMrn: '60012345678' })]);
+
+  const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
+  expect(headers).toContain('Providence MRN');
+  expect(headers).not.toContain('MRN');
+  expect(bodyRows()[0]).toHaveTextContent('60012345678');
+  expect(bodyRows()[0]).not.toHaveTextContent('1001234567');
+});

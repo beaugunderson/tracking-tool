@@ -102,14 +102,16 @@ interface ReportStatsProps {
   totals?: Totals;
   /** Show the per-patient and intervention totals; Other encounters have neither. */
   patients: boolean;
-  filterStats?: FilterStat[];
 }
 
 function statsFor(totals: Totals, patients: boolean): [string, number][] {
+  // whole hours, as the charts label them
+  const hours = Math.round(totals.minutes / 60);
+
   if (!patients) {
     return [
       ['Total encounters', totals.encounters],
-      ['Total hours', totals.minutes / 60],
+      ['Total hours', hours],
       ['Average minutes/encounter', ratio(totals.minutes, totals.encounters)],
       ['Average encounters/day', ratio(totals.encounters, totals.encounterDays)],
     ];
@@ -119,7 +121,7 @@ function statsFor(totals: Totals, patients: boolean): [string, number][] {
     ['Total encounters', totals.encounters],
     ['Average encounters/day', ratio(totals.encounters, totals.encounterDays)],
     ['Total interventions', totals.interventions],
-    ['Total hours', totals.minutes / 60],
+    ['Total hours', hours],
     ['Average minutes/encounter', ratio(totals.patientMinutes, totals.patientEncounters)],
     ['Average encounters/patient', ratio(totals.patientEncounters, totals.patients)],
     ['Average minutes/patient', ratio(totals.patientMinutes, totals.patients)],
@@ -127,7 +129,7 @@ function statsFor(totals: Totals, patients: boolean): [string, number][] {
   ];
 }
 
-export function ReportStats({ totals, patients, filterStats = [] }: ReportStatsProps) {
+export function ReportStats({ totals, patients }: ReportStatsProps) {
   const stats = totals ? statsFor(totals, patients) : [];
 
   return (
@@ -135,9 +137,23 @@ export function ReportStats({ totals, patients, filterStats = [] }: ReportStatsP
       {stats.map(([label, value]) => (
         <Statistic key={label}>
           <Statistic.Value>{formatNumber(value)}</Statistic.Value>
-          <Statistic.Label>{label}</Statistic.Label>
+          {/* a narrow column can wrap "minutes/encounter" after the slash */}
+          <Statistic.Label>{label.replace('/', '/\u200B')}</Statistic.Label>
         </Statistic>
       ))}
+    </Statistic.Group>
+  );
+}
+
+interface FilterStatsProps {
+  totals?: Totals;
+  filterStats: FilterStat[];
+}
+
+/** Totals that filter the report to what they count when clicked, side by side. */
+export function FilterStats({ totals, filterStats }: FilterStatsProps) {
+  return (
+    <Statistic.Group className="report-stats filter-stats" size="small">
       {totals &&
         filterStats.map(({ label, total, active, onToggle }) => (
           <Statistic
