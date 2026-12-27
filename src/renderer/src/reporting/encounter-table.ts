@@ -149,28 +149,41 @@ export function selectEncountersSql({
 /**
  * The base table with each encounter's patient's psychosocial status and days-to-completion
  * bucket, from all of the patient's encounters before the selection narrows them: a patient
- * completed on a later encounter is completed on the earlier ones too.
+ * completed on a later encounter is completed on the earlier ones too. A patient with several
+ * psychosocial dates counts the days to the one closest to their first encounter; of two equally
+ * close, the later.
  */
 function patientPsychosocialSql(): string {
-  const days =
-    "date_diff('day', min(encounter_date) OVER patient, min(psychosocial_date) OVER patient)";
   const buckets = PSYCHOSOCIAL_DAYS_BUCKETS.map(([label, upTo]) =>
     Number.isFinite(upTo)
-      ? `WHEN ${days} <= ${upTo} THEN ${quote(label)}`
+      ? `WHEN closest_days <= ${upTo} THEN ${quote(label)}`
       : `ELSE ${quote(label)}`,
   ).join(' ');
 
-  return (
-    'SELECT *, ' +
-    `CASE WHEN mrn IS NULL THEN NULL ` +
-    `WHEN bool_or(psychosocial = ${quote(PSYCHOSOCIAL_COMPLETED)}) OVER patient ` +
+  const patients =
+    'SELECT mrn, min(encounter_date) AS first_seen, ' +
+    `CASE WHEN bool_or(psychosocial = ${quote(PSYCHOSOCIAL_COMPLETED)}) ` +
     `THEN ${quote(PSYCHOSOCIAL_COMPLETED)} ` +
-    `WHEN count(psychosocial) OVER patient > 0 THEN ${quote(PSYCHOSOCIAL_NOT_COMPLETED)} ` +
-    'END AS patient_psychosocial, ' +
-    'CASE WHEN mrn IS NULL OR min(psychosocial_date) OVER patient IS NULL ' +
-    `OR min(encounter_date) OVER patient < ${quote(PSYCHOSOCIAL_DAYS_SINCE)} THEN NULL ` +
+    `WHEN count(psychosocial) > 0 THEN ${quote(PSYCHOSOCIAL_NOT_COMPLETED)} ` +
+    'END AS patient_psychosocial ' +
+    `FROM ${BASE_TABLE} WHERE mrn IS NOT NULL GROUP BY mrn`;
+
+  // each psychosocial date, in days after the patient's first encounter
+  const days =
+    "SELECT mrn, date_diff('day', first_seen, psychosocial_date) AS days " +
+    `FROM ${BASE_TABLE} JOIN patients USING (mrn) WHERE psychosocial_date IS NOT NULL`;
+
+  const closest =
+    'SELECT mrn, arg_min(days, 2 * abs(days) + (days < 0)::INTEGER) AS closest_days ' +
+    `FROM (${days}) GROUP BY mrn`;
+
+  // joining per-patient rows is over twice as fast as the two window passes this would take
+  return (
+    `WITH patients AS (${patients}), closest AS (${closest}) ` +
+    `SELECT ${BASE_TABLE}.*, patient_psychosocial, ` +
+    `CASE WHEN closest_days IS NULL OR first_seen < ${quote(PSYCHOSOCIAL_DAYS_SINCE)} THEN NULL ` +
     `${buckets} END AS patient_psychosocial_days ` +
-    `FROM ${BASE_TABLE} WINDOW patient AS (PARTITION BY mrn)`
+    `FROM ${BASE_TABLE} LEFT JOIN patients USING (mrn) LEFT JOIN closest USING (mrn)`
   );
 }
 

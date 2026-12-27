@@ -1,5 +1,6 @@
 import type { Encounter } from './types';
 import type { Fix } from '../../shared/fix';
+import type { Session } from '../../shared/session';
 
 interface TrackingToolAPI {
   // Sync constants
@@ -53,6 +54,10 @@ interface TrackingToolAPI {
   fixesGetAll(): Promise<Fix[]>;
   /** Deletes one fix by its _id; returns how many were removed. */
   fixesRemove(id: string): Promise<number>;
+
+  // Sessions
+  /** Each person's last recorded use of the app, on each computer. */
+  sessionsGetAll(): Promise<Session[]>;
 
   // Reporting
   /** `json` is left out when the data's version equals `knownVersion`. */

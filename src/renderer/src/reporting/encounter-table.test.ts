@@ -347,6 +347,42 @@ describe('psychosocial completion', () => {
       ['1006', null],
     ]);
   });
+
+  it('buckets by the psychosocial closest to the first encounter, not the earliest or a later one', async () => {
+    const withDates = (mrn: string, dates: string[]) => [
+      row(patient({ _id: mrn, mrn, encounterDate: '2027-03-01' })),
+      ...dates.map((date, i) =>
+        row(
+          patient({
+            _id: `${mrn}-${i}`,
+            mrn,
+            encounterDate: '2027-09-01',
+            psychosocialCompleted: true,
+            psychosocialCompletedDate: date,
+          }),
+        ),
+      ),
+    ];
+
+    const days = await psychosocial([
+      // one long before, one five days after
+      ...withDates('1001', ['2026-06-01', '2027-03-06']),
+      // repeated later
+      ...withDates('1002', ['2027-08-01', '2027-03-11']),
+      // as close on both sides: the one after
+      ...withDates('1003', ['2027-02-26', '2027-03-04']),
+    ]);
+
+    expect(
+      days
+        .filter((each) => each.date === '2027-03-01')
+        .map((each) => [each.mrn, each.psychosocial_days]),
+    ).toEqual([
+      ['1001', '1-7 days'],
+      ['1002', '8-14 days'],
+      ['1003', '1-7 days'],
+    ]);
+  });
 });
 
 it('selecting an Other category leaves no patient data in any column', async () => {

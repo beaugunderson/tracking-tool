@@ -94,6 +94,17 @@ body {
   padding: 1px !important;
 }
 
+.ui.form .needs-attention .ui.checkbox label {
+  &,
+  &:hover {
+    color: #db2828;
+  }
+
+  &::before {
+    border-color: #db2828;
+  }
+}
+
 #encounter-table {
   margin-top: 2em !important;
   margin-bottom: 2em !important;

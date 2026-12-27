@@ -28,8 +28,15 @@ import {
 } from './encounter-table';
 import { format as d3Format } from 'd3';
 import { type DateRange, loadReportRows, selectEncounters } from './duckdb';
-import { type FilterStat, FilterStats, formatTotal, ReportStats, useTotals } from './ReportStats';
-import { format, parse, subYears } from 'date-fns';
+import {
+  EncounterTypeStats,
+  type FilterStat,
+  FilterStats,
+  formatTotal,
+  ReportStats,
+  useTotals,
+} from './ReportStats';
+import { format, parse, startOfMonth, subYears } from 'date-fns';
 import { HIDDEN_INTERVENTIONS, INTERVENTION_TECHNIQUES } from '../../../shared/encounter-row';
 import { INTERVENTIONS, MENTAL_HEALTH_INTERVENTION_NAMES } from '../patient-interventions';
 import { LOCATIONS } from '../options';
@@ -76,6 +83,9 @@ const PHQ_ORDER = [
 const GAD_ORDER = [SCORE_SEVERE, SCORE_MODERATE, SCORE_MILD_MINIMAL_OR_NONE, SCORE_DECLINED];
 
 const MOCA_ORDER = [SCORE_MAY_INDICATE_COGNITIVE_IMPAIRMENT, SCORE_NORMAL, SCORE_DECLINED];
+
+/** The `tests` column's values. They're goals, so the chart shows the ones nobody did too. */
+const ASSESSMENTS = ['PHQ', 'GAD', 'MoCA', 'Other Assessment'];
 
 const WEEKDAYS = [1, 2, 3, 4, 5];
 const INTERVENTION_BUCKETS = Array.from({ length: MAX_INTERVENTIONS_BUCKET }, (_, i) => i + 1);
@@ -205,14 +215,14 @@ function measureName(measure: Measure) {
 
 const YEARS_SHOWN_BY_DEFAULT = 5;
 
-/** The last five years of data; "All dates" widens it to everything. */
+/** The last five years of data, in whole months; "All dates" widens it to everything. */
 export function defaultDates({ first, last }: DateRange) {
   if (!first || !last) {
     return { dateFrom: '', dateTo: '' };
   }
 
   const recent = format(
-    subYears(parse(last, 'yyyy-MM-dd', new Date()), YEARS_SHOWN_BY_DEFAULT),
+    startOfMonth(subYears(parse(last, 'yyyy-MM-dd', new Date()), YEARS_SHOWN_BY_DEFAULT)),
     'yyyy-MM-dd',
   );
 
@@ -522,9 +532,9 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
       measure,
     });
 
-    // Bars are too narrow for a value label over several years, so the month under the
-    // pointer is written next to the chart title: the month whose column the pointer is in, as
-    // a quiet month's bar is too short to point at.
+    // Over several years the axis names only the years, so the month under the pointer is
+    // written next to the chart title: the month whose column the pointer is in, as a quiet
+    // month's bar is too short to point at.
     element.addEventListener('pointermove', (event: PointerEvent) => {
       const bars = (element as HTMLElement & { value?: PlotWithMarks }).value?.marks[0]?.data;
       const month = monthAt(element, event);
@@ -740,22 +750,6 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
             <div className="clear" />
 
-            {this.renderChart(
-              'weekday-chart',
-              `${timeMeasureName} by Weekday`,
-              this.buildWeekdayChart,
-              [timeMeasure],
-            )}
-            {!isOtherReport &&
-              this.renderChart(
-                'number-of-interventions-chart',
-                'Number of Interventions per Encounter',
-                this.buildInterventionsPerEncounterChart,
-              )}
-            {this.renderChart('time-chart', 'Time Spent per Encounter', this.buildTimeChart)}
-
-            <div className="clear" />
-
             {isOtherReport ? this.renderOtherCharts() : this.renderAllEncounterCharts()}
           </>
         )}
@@ -763,31 +757,41 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     );
   }
 
-  /** The Other report's charts below the time charts. */
+  renderWeekdayChart() {
+    const { timeMeasure } = this.state;
+
+    return this.renderChart(
+      'weekday-chart',
+      `${measureName(timeMeasure)} by Weekday`,
+      this.buildWeekdayChart,
+      [timeMeasure],
+    );
+  }
+
+  renderTimeChart() {
+    return this.renderChart('time-chart', 'Time Spent per Encounter', this.buildTimeChart);
+  }
+
+  /** The Other report's charts below the month chart. */
   renderOtherCharts() {
     return (
-      <>
-        {/* half-width, one to a row */}
+      // two rows of two charts, with the social worker chart beside both
+      <div className="chart-grid three-columns">
+        {this.renderWeekdayChart()}
+        {this.renderTimeChart()}
+        {this.renderSocialWorkerChart(3)}
+
         {this.renderChart(
           'other-category-chart',
           'Other category (encounters)',
-          this.row('other_category', 'other_category', 2),
+          this.row('other_category', 'other_category', 3),
         )}
-
-        <div className="clear" />
-
         {this.renderChart(
           'other-category-time-chart',
           'Other category (hours)',
-          this.row('other_category_hours', 'other_category', 2, { measure: 'hours' }),
+          this.row('other_category_hours', 'other_category', 3, { measure: 'hours' }),
         )}
-
-        <div className="clear" />
-
-        {this.renderSocialWorkerChart(2)}
-
-        <div className="clear" />
-      </>
+      </div>
     );
   }
 
@@ -827,7 +831,7 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
     );
   }
 
-  /** The Interactive Report's charts below the time charts. */
+  /** The Interactive Report's charts below the month chart. */
   renderAllEncounterCharts() {
     const {
       currentProvidersOnly,
@@ -841,9 +845,23 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
 
     return (
       <>
-        {/* three rows of three charts, with the social worker chart beside all three */}
+        {this.renderWeekdayChart()}
+        {this.renderChart(
+          'number-of-interventions-chart',
+          'Number of Interventions per Encounter',
+          this.buildInterventionsPerEncounterChart,
+        )}
+        {this.renderTimeChart()}
+
+        <div className="clear" />
+
+        {/* rows of three charts, with the social worker chart beside them all */}
         <div className="chart-grid">
-          {this.renderChart('test-chart', 'Assessments', this.row('tests', 'tests', 4))}
+          {this.renderChart(
+            'test-chart',
+            'Assessments',
+            this.row('tests', 'tests', 4, { keepEmpty: ASSESSMENTS }),
+          )}
           {this.renderChart(
             'phq-chart',
             'PHQ Scores',
@@ -857,19 +875,27 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
           {this.renderSocialWorkerChart(4)}
 
           {this.renderChart(
+            'psychosocial-chart',
+            'Psychosocial Completed (unique MRNs)',
+            this.row('psychosocial', 'psychosocial', 4, {
+              measure: 'patients',
+              order: [PSYCHOSOCIAL_COMPLETED, PSYCHOSOCIAL_NOT_COMPLETED],
+              percent: true,
+            }),
+          )}
+          {this.renderChart(
+            'psychosocial-days-chart',
+            'Days from First Encounter to Psychosocial (unique MRNs first seen since 1/1/2027)',
+            this.row('psychosocial_days', 'psychosocial_days', 4, {
+              measure: 'patients',
+              order: PSYCHOSOCIAL_DAYS_ORDER,
+              keepOrder: true,
+            }),
+          )}
+          {this.renderChart(
             'moca-chart',
             'MOCA Scores',
             this.row('moca', 'moca', 4, { order: MOCA_ORDER }),
-          )}
-          {this.renderChart(
-            'age-chart',
-            'Age (unique MRNs)',
-            this.row('age_bucket', 'age_bucket', 4, { measure: 'patients' }),
-          )}
-          {this.renderChart(
-            'encounter-type-chart',
-            'Encounters per Type',
-            this.row('encounter_type', 'encounter_type', 4),
           )}
 
           <PatientFilterStats
@@ -890,12 +916,25 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
             filters={this.filters}
           />
           {this.renderChart(
+            'age-chart',
+            'Age (unique MRNs)',
+            this.row('age_bucket', 'age_bucket', 4, { measure: 'patients' }),
+          )}
+          {this.renderChart(
             'diagnosis-chart',
             'Diagnosis Type (unique MRNs)',
             this.row('diagnosis_type', 'diagnosis_type', 4, {
               measure: 'patients',
             }),
           )}
+
+          <div id="encounter-type-stats">
+            <strong>Encounters per Type</strong>
+            <EncounterTypeStats
+              filters={this.filters}
+              types={REPORT_ENCOUNTER_TYPES[ReportKind.INTERACTIVE]}
+            />
+          </div>
           {this.renderChart(
             'stage-chart',
             'Stage (unique MRNs)',
@@ -937,63 +976,44 @@ export class InteractiveReport extends React.Component<ReportProps, ReportState>
           }),
           [currentProvidersOnly, providerColumn],
         )}
-        {this.renderMeasuredChart(
-          'intervention-chart',
-          <>
-            Interventions ({name.toLowerCase()}) &nbsp;&nbsp;&nbsp;
-            <Checkbox
-              checked={hideDocumentationAndCareCoordination}
-              label="Hide Documentation and Care Coordination"
-              onChange={this.handleHideDocumentationAndCareCoordinationChange}
-            />
-          </>,
-          'interventions',
-          'interventions',
-          2,
-          // Caryn wants to see the interventions nobody is doing
-          {
-            keepEmpty: interventionChartCategories({
-              filterDocumentationTasks: this.state.filterDocumentationTasks,
-              hideDocumentationAndCareCoordination,
-            }),
-          },
-        )}
-
-        <div className="clear" />
-
-        {this.renderMeasuredChart(
-          'intervention-techniques-chart',
-          <>
-            Intervention techniques ({name.toLowerCase()})
-            {/* the total counts techniques checked, which only matches the bars when they count encounters */}
-            {timeMeasure === 'encounters' && (
-              <>
-                : <TechniqueTotal filters={this.filters} />
-              </>
-            )}
-          </>,
-          'intervention_techniques',
-          'intervention_techniques',
-          2,
-        )}
-        {this.renderChart(
-          'psychosocial-chart',
-          'Psychosocial Completed (unique MRNs)',
-          this.row('psychosocial', 'psychosocial', 4, {
-            measure: 'patients',
-            order: [PSYCHOSOCIAL_COMPLETED, PSYCHOSOCIAL_NOT_COMPLETED],
-            percent: true,
-          }),
-        )}
-        {this.renderChart(
-          'psychosocial-days-chart',
-          'Days from First Encounter to Psychosocial (unique MRNs first seen since 1/1/2027)',
-          this.row('psychosocial_days', 'psychosocial_days', 4, {
-            measure: 'patients',
-            order: PSYCHOSOCIAL_DAYS_ORDER,
-            keepOrder: true,
-          }),
-        )}
+        <div className="chart-stack">
+          {this.renderMeasuredChart(
+            'intervention-techniques-chart',
+            <>
+              Intervention techniques ({name.toLowerCase()})
+              {/* the total counts techniques checked, which only matches the bars when they count encounters */}
+              {timeMeasure === 'encounters' && (
+                <>
+                  : <TechniqueTotal filters={this.filters} />
+                </>
+              )}
+            </>,
+            'intervention_techniques',
+            'intervention_techniques',
+            2,
+          )}
+          {this.renderMeasuredChart(
+            'intervention-chart',
+            <>
+              Interventions ({name.toLowerCase()}) &nbsp;&nbsp;&nbsp;
+              <Checkbox
+                checked={hideDocumentationAndCareCoordination}
+                label="Hide Documentation and Care Coordination"
+                onChange={this.handleHideDocumentationAndCareCoordinationChange}
+              />
+            </>,
+            'interventions',
+            'interventions',
+            2,
+            // Caryn wants to see the interventions nobody is doing
+            {
+              keepEmpty: interventionChartCategories({
+                filterDocumentationTasks: this.state.filterDocumentationTasks,
+                hideDocumentationAndCareCoordination,
+              }),
+            },
+          )}
+        </div>
 
         <div className="clear" />
       </>

@@ -34,6 +34,8 @@ function currentUserIn(users: string[]) {
   return users.indexOf(window.trackingTool.username) !== -1;
 }
 
+const isCaryn = () => currentUserIn(['carynstewart', 'lindce2']);
+
 const canSeeAuditReport = () => currentUserIn(['beau', 'carynstewart', 'lindce2']);
 
 const canSeeReporting = () =>
@@ -79,9 +81,14 @@ const REPORT_PAGES = [
   Page.ReportAnnualGoal,
 ];
 
+/** The reports everyone on the team can open; those who can't see reporting see only their own data. */
+const TEAM_REPORT_PAGES = [Page.ReportInteractive, Page.ReportOther, Page.ReportAnnualGoal];
+
 type AppState = {
   confirmDeletion: string | null;
   dbReady: boolean;
+  /** Shows the app as the rest of the team sees it, for Caryn to demonstrate; Ctrl-D toggles it. */
+  demo: boolean;
   encounter: Encounter | null;
   encounters: Encounter[];
   encounterSearchDate: string;
@@ -105,7 +112,7 @@ function firstPage(): Page {
     return Page.FirstTimeSetupPage;
   }
 
-  if (currentUserIn(['carynstewart', 'lindce2'])) {
+  if (isCaryn()) {
     return Page.ChooseUser;
   }
 
@@ -116,6 +123,7 @@ export class App extends React.Component<{}, AppState> {
   state: AppState = {
     confirmDeletion: null,
     dbReady: false,
+    demo: false,
     encounter: null,
     encounters: [],
     encounterSearchDate: '',
@@ -256,7 +264,30 @@ export class App extends React.Component<{}, AppState> {
     }
   }
 
+  canSeeReporting = () => canSeeReporting() && !this.state.demo;
+
+  handleKeyDown = (e: KeyboardEvent) => {
+    const isCtrlD =
+      e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'd';
+
+    if (!isCtrlD || e.repeat || !isCaryn()) {
+      return;
+    }
+
+    e.preventDefault();
+    this.setState(({ demo, page }) => {
+      // a report the team can't open gives way to one they can
+      const hidden = !demo && REPORT_PAGES.includes(page) && !TEAM_REPORT_PAGES.includes(page);
+      return { demo: !demo, page: hidden ? Page.ReportInteractive : page };
+    });
+  };
+
+  componentWillUnmount() {
+    window.removeEventListener('keydown', this.handleKeyDown);
+  }
+
   async componentDidMount() {
+    window.addEventListener('keydown', this.handleKeyDown);
     await initStore();
 
     const page = firstPage();
@@ -390,19 +421,22 @@ export class App extends React.Component<{}, AppState> {
         // everyone else sees only their own row; by name, since one person can have two usernames
         return (
           <AnnualGoalReport
-            onlySocialWorker={canSeeReporting() ? undefined : usernameToName(userName)}
+            onlySocialWorker={this.canSeeReporting() ? undefined : usernameToName(userName)}
           />
         );
 
       case Page.ReportInteractive:
       case Page.ReportOther: {
         const kind = page === Page.ReportOther ? ReportKind.OTHER : ReportKind.INTERACTIVE;
+        const audience = this.canSeeReporting()
+          ? ReportAudience.ADMINISTRATOR
+          : ReportAudience.INDIVIDUAL;
 
         return (
           <InteractiveReport
-            audience={canSeeReporting() ? ReportAudience.ADMINISTRATOR : ReportAudience.INDIVIDUAL}
-            // a separate instance per report, so switching between them reloads
-            key={kind}
+            audience={audience}
+            // a separate instance per report and audience, so switching between them reloads
+            key={`${kind}-${audience}`}
             kind={kind}
             username={userName}
           />
@@ -570,7 +604,7 @@ export class App extends React.Component<{}, AppState> {
               Reports
             </div>
 
-            {currentUserIn(['beau', 'lindce2']) && (
+            {currentUserIn(['beau', 'lindce2']) && !this.state.demo && (
               <div className="navigation-button" onClick={this.handleLogClick}>
                 <Icon name="file alternate outline" />
                 Log
@@ -600,7 +634,7 @@ export class App extends React.Component<{}, AppState> {
                 Other Report
               </div>
 
-              {canSeeReporting() && (
+              {this.canSeeReporting() && (
                 <>
                   <div
                     className={className('navigation-button', {

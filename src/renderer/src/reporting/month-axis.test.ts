@@ -1,4 +1,4 @@
-import { monthRange, monthTicks, monthTitle, showValueLabels } from './month-axis';
+import { monthRange, monthTicks, monthTitle, monthValueLabels } from './month-axis';
 
 describe('monthRange', () => {
   it('fills in months with no data', () => {
@@ -57,10 +57,18 @@ describe('monthTicks', () => {
   });
 });
 
-describe('showValueLabels', () => {
-  it('hides values on narrow bars', () => {
-    expect(showValueLabels(19)).toBe(false);
-    expect(showValueLabels(80)).toBe(true);
+describe('monthValueLabels', () => {
+  it('writes values across wide bars', () => {
+    expect(monthValueLabels(80)).toEqual({ vertical: false, fontSize: 13, height: 14 });
+  });
+
+  it('turns values upward on narrow bars, with room above the tallest bar for the longest', () => {
+    expect(monthValueLabels(19)).toEqual({ vertical: true, fontSize: 13, height: 53 });
+  });
+
+  it('shrinks values so neighboring months do not overlap', () => {
+    expect(monthValueLabels(10.4)).toMatchObject({ vertical: true, fontSize: 10 });
+    expect(monthValueLabels(3)).toMatchObject({ vertical: true, fontSize: 7 });
   });
 });
 

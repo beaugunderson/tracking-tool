@@ -49,6 +49,48 @@ it('lists only encounters with a reported intervention, newest first', async () 
   expect(bodyRows()[1]).toHaveTextContent('Suicide/homicide');
 });
 
+const click = (element: HTMLElement) =>
+  act(async () => {
+    fireEvent.click(element);
+  });
+
+const patients = () => bodyRows().map((row) => within(row).getAllByRole('cell')[3].textContent);
+
+it('sorts by any column, the other way on a second click, with blanks last', async () => {
+  await renderReport([
+    encounter(1, { encounterDate: '2026-01-05', patientName: 'baker, Pat', clinic: 'Gyn Onc' }),
+    encounter(2, { encounterDate: '2026-03-05', patientName: 'Adams, Pat' }),
+    encounter(3, { encounterDate: '2026-02-05', patientName: 'Cole, Pat', clinic: 'Breast' }),
+  ]);
+  const header = (name: string) => screen.getByRole('columnheader', { name });
+
+  expect(patients()).toEqual(['Adams, Pat', 'Cole, Pat', 'baker, Pat']);
+
+  await click(header('Date'));
+  expect(patients()).toEqual(['baker, Pat', 'Cole, Pat', 'Adams, Pat']);
+
+  await click(header('Patient Name'));
+  expect(patients()).toEqual(['Adams, Pat', 'baker, Pat', 'Cole, Pat']);
+  expect(header('Patient Name')).toHaveClass('sorted', 'ascending');
+
+  await click(header('Clinic'));
+  expect(patients()).toEqual(['Cole, Pat', 'baker, Pat', 'Adams, Pat']);
+  await click(header('Clinic'));
+  expect(patients()).toEqual(['baker, Pat', 'Cole, Pat', 'Adams, Pat']);
+});
+
+it("shows one social worker's encounters", async () => {
+  await renderReport([
+    encounter(1, { patientName: 'Adams, Pat' }),
+    encounter(2, { patientName: 'Cole, Pat', username: 'birdre1' }),
+  ]);
+
+  await click(screen.getByRole('option', { name: 'Rebekah Wyse' }));
+
+  expect(patients()).toEqual(['Cole, Pat']);
+  expect(screen.getByText('Showing 1 of 1 encounters')).toBeInTheDocument();
+});
+
 it('shows 100 encounters at a time', async () => {
   await renderReport(Array.from({ length: 150 }, (_, n) => encounter(n)));
 

@@ -10,8 +10,10 @@ import * as reportingService from './reporting-service';
 import { describeOtherLocations } from '../shared/location-diagnostics';
 import { type EncounterSearch, searchCriteria } from './encounter-search';
 import { encryptedEncounterCacheStore } from './encounter-cache-store';
+import { readSessions, writeSession } from './session-files';
 import { REPORT_FIELDS } from '../shared/report-fields';
 import { type ReportRowOptions } from './reporting-service';
+import { type Session, SESSION_HEARTBEAT_MS } from '../shared/session';
 
 log.info(`Tracking Tool v${app.getVersion()} starting`);
 
@@ -24,6 +26,45 @@ const reportCacheStore = () =>
 
 let encountersDb: DataStore | null = null;
 let fixesDb: DataStore | null = null;
+
+// --- Sessions: who has the app open, and which version ---
+
+let session: Session | null = null;
+
+function recordSession(changes: Partial<Session> = {}) {
+  if (!session) return;
+
+  session = { ...session, lastSeenAt: new Date().toISOString(), ...changes };
+  try {
+    writeSession(store.get('root-path') as string, session);
+  } catch (err) {
+    log.error(`session: write failed (${(err as Error).name})`);
+  }
+}
+
+/** Starts recording this copy of the app, once the shared drive's location is known. */
+function startSession() {
+  if (session) return;
+
+  const now = new Date().toISOString();
+  session = {
+    username: os.userInfo().username.toLowerCase(),
+    computer: os.hostname(),
+    version: app.getVersion(),
+    startedAt: now,
+    lastSeenAt: now,
+    closedAt: null,
+  };
+  recordSession();
+
+  const heartbeat = setInterval(() => recordSession(), SESSION_HEARTBEAT_MS);
+  app.on('will-quit', () => {
+    clearInterval(heartbeat);
+    recordSession({ closedAt: new Date().toISOString() });
+  });
+}
+
+ipcMain.handle('sessions:getAll', () => readSessions(store.get('root-path') as string));
 
 // --- App info ---
 
@@ -70,6 +111,7 @@ ipcMain.handle('db:open', async (_event, username: string) => {
   await reportingService.applyMigrations(encountersDb);
 
   log.debug('db:open: migrations complete');
+  startSession();
 });
 
 ipcMain.handle('db:search', async (_event, params: EncounterSearch) => {

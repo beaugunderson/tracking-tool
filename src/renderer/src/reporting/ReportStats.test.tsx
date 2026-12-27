@@ -2,8 +2,14 @@ import { encounterDatabase, startDatabase } from './duckdb-node';
 
 beforeAll(startDatabase);
 import { encounterRow } from './encounter-table';
+import {
+  formatShare,
+  formatTotal,
+  ReportStats,
+  totalsQuery,
+  typeCountsQuery,
+} from './ReportStats';
 import { render, screen } from '@testing-library/react';
-import { ReportStats, totalsQuery } from './ReportStats';
 import { transformEncounter } from '../../../shared/transform';
 
 const OPTIONS = {
@@ -73,7 +79,40 @@ it('counts transplant and LEP patients once each', async () => {
   expect([totals.transplantPatients, totals.lepPatients]).toEqual([2, 2]);
 });
 
-it('shows total hours in whole hours', () => {
+it('counts encounters by type', async () => {
+  const db = await encounterDatabase([
+    encounter('1', {}),
+    encounter('2', {}),
+    encounter('3', { encounterType: 'staff' }),
+  ]);
+
+  expect(db.query(`${typeCountsQuery([])} ORDER BY type`)).toEqual([
+    { type: 'Patient', encounters: 2 },
+    { type: 'Staff', encounters: 1 },
+  ]);
+});
+
+it('writes a type too small for a whole percent as less than one', () => {
+  expect([formatShare(94, 100), formatShare(3, 1000), formatShare(0, 0)]).toEqual([
+    '94%',
+    '<1%',
+    '0%',
+  ]);
+});
+
+it('gives numbers under 100 a decimal and larger ones none', () => {
+  expect([12.34, 99.94, 99.96, 100.4, 1234.5, 57].map(formatTotal)).toEqual([
+    '12.3',
+    '99.9',
+    '100',
+    '100',
+    '1,235',
+    // a count has no decimal to show
+    '57',
+  ]);
+});
+
+it('shows total hours of 100 or more in whole hours', () => {
   render(
     <ReportStats
       patients={false}

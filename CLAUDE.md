@@ -55,8 +55,9 @@ pnpm dist-win       # package Windows (CI)
 - `src/renderer/src/reporting/` - Reports: InteractiveReport (Mosaic charts), CrisisReport, DataAuditReport, GridReport, LinkMrnReport, SupervisoryReport, AnnualGoalReport
   - The main process turns every encounter into a row (`src/shared/encounter-row.ts`, NULL where a value doesn't apply) and sends them as Arrow bytes (`src/shared/encounter-arrow.ts`), one stream per worker; `duckdb.ts` creates a table from each, behind one base view, once per data version
   - While main builds the rows, `duckdb.ts` warms DuckDB-WASM with made-up rows through the report's own SQL (`warm-up.ts`): its first large insert runs about twice as slowly otherwise
-  - `encounter-table.ts` selects the `encounters` table from the base table in SQL for the report's controls and type, and defines one view per chart column; the `psychosocial` columns are per patient, computed with a window over all of a patient's base rows before the controls narrow them; `category-order.ts` sizes bars in SQL; `mosaic-charts.ts` builds the charts; `ReportStats.tsx` computes the totals
+  - `encounter-table.ts` selects the `encounters` table from the base table in SQL for the report's controls and type, and defines one view per chart column; the `psychosocial` columns are per patient, computed from all of a patient's base rows before the controls narrow them; `category-order.ts` sizes bars in SQL; `mosaic-charts.ts` builds the charts; `ReportStats.tsx` computes the totals
   - Never publish a selection update while a chart's marks are still initializing (built but not yet drawn): the selection's update queue then waits forever and every chart freezes. `MosaicPlot` hands filters to a rebuilt chart only after its first draw
+  - Mosaic doesn't redraw charts listed in the active clause's `clients`, so a rebuilt chart takes over its old filter by publishing its own clause and then clearing the old one with no clients (`takeOverFilter`)
   - Charts over list columns (tests, interventions) use `listRowChart`: vgplot's `unnest` source option groups by the list instead of its values (uwdata/mosaic#1432; once fixed, `rowChart` with `unnest` can replace it)
 - `src/renderer/src/reporting/data.ts` - Pure data transformation, MRN inference, score categorization, plus `transform()` wrapper that calls IPC
 - `src/renderer/src/patient-interventions.tsx` - Intervention definitions (groups, field names, descriptions)
@@ -85,6 +86,7 @@ pnpm dist-win       # package Windows (CI)
 - **MRN linkage**: Providence MRN (600 + 8 digits) and Swedish MRN (100 + 7 digits), with inference logic to map between them
 - **Locations**: Ballard, Cherry Hill, Edmonds, Issaquah, First Hill, True Cancer Center - each with a subset of clinics
 - **Access control**: Hardcoded username lists in `App.tsx` (`canSeeReporting`, `canSeeAuditReport`); everyone sees the Annual Goal report, limited to their own row unless `canSeeReporting`
+  - Demo mode: Ctrl-D, only when the OS user is Caryn, shows the app as someone without `canSeeReporting` sees it; components must use `this.canSeeReporting()`, which accounts for it
 
 ## Constraints
 
@@ -92,6 +94,7 @@ pnpm dist-win       # package Windows (CI)
 - **No file locking** - data is on a shared network drive where locking is unreliable; do not introduce solutions that depend on correct locking behavior
 - **No concurrent access** - each user writes only to their own `<username>/encounters.json`; reporting reads all users' files by copying to temp directories first (in `src/main/reporting-service.ts`)
 - There is currently no lockfile or single-instance guard (no `requestSingleInstanceLock`); isolation is achieved by per-user data directories
+  - `sessions/` (`src/main/session-files.ts`) records who has the app open and which version, for the Data Audit report; it is information only, so nothing may wait on it or treat it as a lock
 - **Context isolation** - renderer cannot access Node.js APIs; all system access goes through `window.trackingTool.*` IPC bridge
 
 ## Data Storage
@@ -106,6 +109,8 @@ NeDB stores data as JSON files on a shared network drive:
     backups/<timestamp>.json
   fixes/
     fixes.json
+  sessions/
+    <username>@<computer>.json  # version, opened, last seen (every 5 minutes), closed
 ```
 
 Root path configured via electron-store on first run. Default paths point to `S:\` or `G:\` network drives.

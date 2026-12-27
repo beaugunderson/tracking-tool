@@ -16,7 +16,7 @@ export interface GoalCounts {
    * December or the current month; null when none of those months has come yet.
    */
   average: number | null;
-  /** PHQs, GADs and MoCAs the patient declined. */
+  /** The encounters in the total whose patient declined a PHQ, GAD or MoCA. */
   declined: number;
 }
 
@@ -28,10 +28,10 @@ const yearOf = (encounter: TransformedEncounter) => Number(encounter.encounterDa
 
 const monthOf = (encounter: TransformedEncounter) => Number(encounter.encounterDate.slice(5, 7));
 
-function declinedAssessments(encounter: TransformedEncounter) {
-  return [encounter.phqScoreLabel, encounter.gadScoreLabel, encounter.mocaScoreLabel].filter(
-    (label) => label === SCORE_DECLINED,
-  ).length;
+function hasDeclined(encounter: TransformedEncounter) {
+  return [encounter.phqScoreLabel, encounter.gadScoreLabel, encounter.mocaScoreLabel].includes(
+    SCORE_DECLINED,
+  );
 }
 
 function hasAssessment(encounter: TransformedEncounter) {
@@ -129,7 +129,7 @@ export function annualGoal(
         months,
         total,
         average: monthlyAverage(total, year, firstOf(socialWorker), today),
-        declined: sumBy(patient, declinedAssessments),
+        declined: assessed.filter(hasDeclined).length,
       };
     })
     .sort((a, b) => a.socialWorker.localeCompare(b.socialWorker));

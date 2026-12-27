@@ -15,16 +15,27 @@ interface Interactor {
 type PlotElement = Element & {
   value?: { marks: MosaicClient[]; interactors?: Interactor[] };
   [INITIAL_FILTERS]?: (() => void)[];
+  [HANDOFFS]?: (() => void)[];
 };
 
 const INITIAL_FILTERS = Symbol('initial filters');
+const HANDOFFS = Symbol('hand-offs');
+
+/**
+ * Registers a rebuilt chart's take-over of the filter of the chart it replaces. It runs once the
+ * rebuilt chart has drawn, and must make the chart redraw: only then is the chart shown.
+ */
+export function takeOverFilter(element: Element, handoff: () => void) {
+  const plot = element as PlotElement;
+  plot[HANDOFFS] = [...(plot[HANDOFFS] ?? []), handoff];
+}
 
 /**
  * Publishes a chart's starting filter once the chart has drawn: publishing while its marks are
  * still initializing freezes every chart. A rebuilt chart whose brushes and toggles inherit
  * filters from the chart it replaces publishes those instead.
  */
-export function afterFirstDraw(element: Element, publish: () => void) {
+function afterFirstDraw(element: Element, publish: () => void) {
   const plot = element as PlotElement;
   plot[INITIAL_FILTERS] = [...(plot[INITIAL_FILTERS] ?? []), publish];
 }
@@ -119,7 +130,10 @@ export function MosaicPlot({ build, version }: MosaicPlotProps) {
       const element = buildRef.current(createAPIContext({ coordinator }));
 
       // before the new chart first draws, which is when its brush reads its value
-      const handoffs = previous.flatMap((old) => carryFilters(old, element));
+      const handoffs = [
+        ...previous.flatMap((old) => carryFilters(old, element)),
+        ...((element as PlotElement)[HANDOFFS] ?? []),
+      ];
       // a chart's own filter doesn't filter it, so publishing one doesn't redraw it
       const initialFilters =
         handoffs.length > 0 ? [] : ((element as PlotElement)[INITIAL_FILTERS] ?? []);

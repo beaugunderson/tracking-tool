@@ -961,7 +961,9 @@ function UnwrappedPatientEncounterForm({
           checked={values.limitedEnglishProficiency}
         />
 
+        {/* red draws attention to an unchecked box; it doesn't stop the form from saving */}
         <Form.Field
+          className={values.psychosocialCompleted ? undefined : 'needs-attention'}
           control={Checkbox}
           disabled={!values.patientName}
           id="input-psychosocial-completed"

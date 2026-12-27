@@ -44,6 +44,9 @@ contextBridge.exposeInMainWorld('trackingTool', {
   fixesGetAll: () => ipcRenderer.invoke('fixes:getAll'),
   fixesRemove: (id: string) => ipcRenderer.invoke('fixes:remove', id),
 
+  // Sessions
+  sessionsGetAll: () => ipcRenderer.invoke('sessions:getAll'),
+
   // Reporting
   reportTransform: (options: object) => ipcRenderer.invoke('reporting:transform', options),
   reportRows: (options: object) => ipcRenderer.invoke('reporting:rows', options),

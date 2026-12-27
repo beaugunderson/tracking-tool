@@ -106,12 +106,13 @@ it("shows only one person's row when asked", () => {
   expect(totals.total).toBe(2);
 });
 
-it('counts encounters whose assessments were declined, and the declined assessments separately', () => {
+it('counts an encounter as declined once, however many of its assessments were', () => {
   const { rows, totals } = annualGoal(
     [
       encounter({ phq: true, phqScore: 'n/a', gad: true, gadScore: '3' }),
       encounter({ phq: true, phqScore: 'N/A', gad: true, gadScore: 'n/a' }),
       encounter({ moca: true, mocaScore: 'n/a' }),
+      encounter({ phq: true, phqScore: '4' }),
     ],
     2026,
     AFTER_2026,
@@ -120,13 +121,13 @@ it('counts encounters whose assessments were declined, and the declined assessme
   expect(rows).toEqual([
     {
       socialWorker: 'Caryn Stewart',
-      months: months({ 3: 3 }),
-      total: 3,
-      average: 3 / 10,
-      declined: 4,
+      months: months({ 3: 4 }),
+      total: 4,
+      average: 4 / 10,
+      declined: 3,
     },
   ]);
-  expect(totals.declined).toBe(4);
+  expect(totals.declined).toBe(3);
 });
 
 it('counts patient encounters only', () => {

@@ -21,8 +21,12 @@ const MONTH_NAMES = [
 const MONTHLY_LABEL_WIDTH = 60;
 /** Bar width (px) at or above which quarters get labels. Below this only January does. */
 const QUARTERLY_LABEL_WIDTH = 22;
-/** Bar width (px) at or above which the value is written above each bar. */
-const VALUE_LABEL_WIDTH = 40;
+/** The longest value label a month can have, "99,999": the whole team's is under 10,000. */
+const VALUE_LABEL_CHARACTERS = 6;
+/** A digit's width as a share of the font size, rounded up. */
+const DIGIT_WIDTH = 0.6;
+const VALUE_LABEL_FONT_SIZE = 13;
+const MIN_VALUE_LABEL_FONT_SIZE = 7;
 /** Minimum horizontal distance (px) between two labeled ticks. */
 const MIN_LABEL_SPACING = 60;
 
@@ -120,8 +124,26 @@ export function monthTicks(months: string[], bandWidth: number): MonthTick[] {
   return ticks;
 }
 
-export function showValueLabels(bandWidth: number): boolean {
-  return bandWidth >= VALUE_LABEL_WIDTH;
+/**
+ * How to write each month's value above its bar: across when the bars are wide enough for the
+ * longest label, otherwise reading upward, shrinking to fit the narrowest bars. `height` is the
+ * room (px) the labels need above the tallest bar.
+ */
+export function monthValueLabels(bandWidth: number) {
+  const widest = VALUE_LABEL_CHARACTERS * DIGIT_WIDTH * VALUE_LABEL_FONT_SIZE;
+
+  if (bandWidth >= widest) {
+    return { vertical: false, fontSize: VALUE_LABEL_FONT_SIZE, height: 14 };
+  }
+
+  const fontSize = Math.max(
+    MIN_VALUE_LABEL_FONT_SIZE,
+    Math.min(VALUE_LABEL_FONT_SIZE, Math.floor(bandWidth)),
+  );
+  // plus the gap between the bar and its label
+  const height = Math.ceil(VALUE_LABEL_CHARACTERS * DIGIT_WIDTH * fontSize) + 6;
+
+  return { vertical: true, fontSize, height };
 }
 
 /** "Sep 2020" for hover titles. */

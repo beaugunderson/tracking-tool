@@ -1,13 +1,18 @@
+import { clausePoint, makeClient, type MosaicClient } from '@uwdata/mosaic-core';
 import { count, literal, Query, sql, sum } from '@uwdata/vgplot';
 import { ENCOUNTER_TABLE, LEP_PATIENT, TRANSPLANT_PATIENT } from './encounter-table';
 import { format } from 'd3';
-import { makeClient, type MosaicClient } from '@uwdata/mosaic-core';
 import { reportCoordinator } from './duckdb';
 import { Statistic } from 'semantic-ui-react';
-import { useEffect, useState } from 'react';
+import { sumBy } from 'lodash';
+import { useEffect, useRef, useState } from 'react';
 import type { ReportFilters } from './mosaic-charts';
 
-const formatNumber = format(',.1~f');
+const formatTenths = format(',.1~f');
+const formatWhole = format(',.0f');
+
+/** One decimal under 100, where it matters; none from 100 up, or on a whole number. */
+const formatNumber = (value: number) => (value < 100 ? formatTenths(value) : formatWhole(value));
 
 export interface Totals {
   encounters: number;
@@ -105,8 +110,7 @@ interface ReportStatsProps {
 }
 
 function statsFor(totals: Totals, patients: boolean): [string, number][] {
-  // whole hours, as the charts label them
-  const hours = Math.round(totals.minutes / 60);
+  const hours = totals.minutes / 60;
 
   if (!patients) {
     return [
@@ -145,6 +149,32 @@ export function ReportStats({ totals, patients }: ReportStatsProps) {
   );
 }
 
+interface FilterTileProps {
+  label: string;
+  value: number;
+  active: boolean;
+  onToggle: () => void;
+  /** Says what a click does. */
+  title: string;
+}
+
+/** A number that filters the report to what it counts when clicked. */
+function FilterTile({ label, value, active, onToggle, title }: FilterTileProps) {
+  return (
+    <Statistic
+      aria-pressed={active}
+      as="button"
+      className={active ? 'filter-stat active' : 'filter-stat'}
+      onClick={onToggle}
+      title={title}
+      type="button"
+    >
+      <Statistic.Value>{formatNumber(value)}</Statistic.Value>
+      <Statistic.Label>{label}</Statistic.Label>
+    </Statistic>
+  );
+}
+
 interface FilterStatsProps {
   totals?: Totals;
   filterStats: FilterStat[];
@@ -156,19 +186,114 @@ export function FilterStats({ totals, filterStats }: FilterStatsProps) {
     <Statistic.Group className="report-stats filter-stats" size="small">
       {totals &&
         filterStats.map(({ label, total, active, onToggle }) => (
-          <Statistic
-            aria-pressed={active}
-            as="button"
-            className={active ? 'filter-stat active' : 'filter-stat'}
+          <FilterTile
+            active={active}
             key={label}
-            onClick={onToggle}
-            title={active ? `Show all patients again` : `Show only ${label.toLowerCase()}`}
-            type="button"
-          >
-            <Statistic.Value>{formatNumber(totals[total])}</Statistic.Value>
-            <Statistic.Label>{label}</Statistic.Label>
-          </Statistic>
+            label={label}
+            onToggle={onToggle}
+            title={active ? 'Show all patients again' : `Show only ${label.toLowerCase()}`}
+            value={totals[total]}
+          />
         ))}
+    </Statistic.Group>
+  );
+}
+
+/** The query behind the encounter type tiles. */
+export function typeCountsQuery(filter: unknown): Query {
+  return Query.from(ENCOUNTER_TABLE)
+    .select({ type: 'encounter_type', encounters: count() })
+    .groupby('encounter_type')
+    .where(filter as never);
+}
+
+/** A share of a total as a whole percentage, or "<1%" for a sliver. */
+export function formatShare(value: number, total: number) {
+  const percent = total ? (100 * value) / total : 0;
+
+  return percent > 0 && percent < 1 ? '<1%' : `${Math.round(percent)}%`;
+}
+
+interface EncounterTypeStatsProps {
+  filters: ReportFilters;
+  /** The types to show, even at zero, as the encounter_type column names them. */
+  types: string[];
+}
+
+/**
+ * How many encounters of each type, and their share. Clicking a type filters the rest of the
+ * report to it, but not these counts, so the other types stay readable.
+ */
+export function EncounterTypeStats({ filters, types }: EncounterTypeStatsProps) {
+  const [counts, setCounts] = useState<Map<string, number>>();
+  const [selected, setSelected] = useState<string>();
+  const client = useRef<MosaicClient>();
+
+  useEffect(() => {
+    let cancelled = false;
+    // new filters start with none on
+    setSelected(undefined);
+
+    reportCoordinator().then((coordinator) => {
+      if (cancelled) {
+        return;
+      }
+
+      client.current = makeClient({
+        coordinator,
+        selection: filters.crossfilter,
+        query: (filter) => typeCountsQuery(filter),
+        queryResult: (data) => {
+          const rows = (data as { toArray(): Record<string, unknown>[] }).toArray();
+          setCounts(new Map(rows.map((row) => [String(row.type), Number(row.encounters)])));
+        },
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      client.current?.destroy();
+      client.current = undefined;
+    };
+  }, [filters]);
+
+  const toggle = (type: string) => {
+    if (!client.current) {
+      return;
+    }
+
+    const next = selected === type ? undefined : type;
+    setSelected(next);
+    filters.chart('encounter_type').update(
+      clausePoint('encounter_type', next, {
+        // the same for every click, so each replaces the last
+        source: client.current,
+        clients: new Set([client.current]),
+      }),
+    );
+  };
+
+  const total = sumBy(types, (type) => counts?.get(type) ?? 0);
+
+  return (
+    <Statistic.Group className="report-stats filter-stats type-stats" size="mini">
+      {counts &&
+        types.map((type) => {
+          const value = counts.get(type) ?? 0;
+          const active = selected === type;
+
+          return (
+            <FilterTile
+              active={active}
+              key={type}
+              label={`${type} (${formatShare(value, total)})`}
+              // eslint-disable-next-line react-perf/jsx-no-new-function-as-prop -- three tiles
+              onToggle={() => toggle(type)}
+              title={active ? 'Show all types again' : `Show only ${type} encounters`}
+              value={value}
+            />
+          );
+        })}
     </Statistic.Group>
   );
 }

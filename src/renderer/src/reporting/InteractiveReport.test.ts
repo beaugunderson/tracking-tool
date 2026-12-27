@@ -39,10 +39,10 @@ it('leaves the hidden interventions out of the interventions chart', () => {
   expect(hidden).not.toContain('Care Coordination');
 });
 
-it('defaults to the five years before the latest encounter', () => {
-  expect(defaultDates({ first: '2015-03-02', last: '2026-11-18' })).toEqual({
-    dateFrom: '2021-11-18',
-    dateTo: '2026-11-18',
+it('defaults to five years before the latest encounter, from the first of that month', () => {
+  expect(defaultDates({ first: '2015-03-02', last: '2026-12-26' })).toEqual({
+    dateFrom: '2021-12-01',
+    dateTo: '2026-12-26',
   });
 });
 

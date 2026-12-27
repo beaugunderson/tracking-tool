@@ -92,8 +92,8 @@ export function AnnualGoalReport({ onlySocialWorker }: AnnualGoalReportProps) {
       <p>
         Patient encounters with a PHQ, GAD, MoCA, Suicide/Homicide or Other Assessment, whether or
         not the patient declined it. Average is per month, from the first month each social worker
-        tracked anything through December, or through this month in the current year. Declined
-        counts the PHQs, GADs and MoCAs patients declined.
+        tracked anything through December, or through this month in the current year. Declined is
+        how many of the Total&apos;s encounters had a PHQ, GAD or MoCA the patient declined.
       </p>
 
       <Table compact striped>

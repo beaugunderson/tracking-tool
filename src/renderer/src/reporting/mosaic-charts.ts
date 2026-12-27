@@ -1,7 +1,6 @@
 /**
  * vgplot chart builders for the interactive report, styled after the dc.js charts they replace.
  */
-import { afterFirstDraw, interactorFor, startFiltered, type VgApi } from './MosaicPlot';
 import { chartView, ENCOUNTER_COLUMNS, patientView } from './encounter-table';
 import {
   clauseList,
@@ -11,7 +10,8 @@ import {
   type SelectionClause,
 } from '@uwdata/mosaic-core';
 import { format, ticks as niceTicks } from 'd3';
-import { monthTicks, showValueLabels } from './month-axis';
+import { interactorFor, startFiltered, takeOverFilter, type VgApi } from './MosaicPlot';
+import { monthTicks, monthValueLabels } from './month-axis';
 
 export const BAR_COLOR = '#6baed6';
 export const UNSELECTED_COLOR = '#ccc';
@@ -111,14 +111,16 @@ function fitOrderedRows(
   new MutationObserver(() => {
     const columns = plot.marks[0]?.data?.columns;
     const withBars = barsInOrder(columns?.[field] ?? [], columns?.x ?? [], order, keepOrder);
-    const empty = withBars.length > 0 ? keepEmpty.filter((each) => !withBars.includes(each)) : [];
+    const empty = keepEmpty.filter((each) => !withBars.includes(each));
     const domain = [...withBars, ...empty];
     const marginLeft = rowChartMarginLeft(columns?.x ?? []);
-    const key = JSON.stringify([domain, marginLeft]);
+    const key = JSON.stringify([domain, marginLeft, withBars.length > 0]);
 
     if (domain.length > 0 && key !== shown) {
       shown = key;
       plot.setAttribute('yDomain', domain);
+      // with no bars there are no lengths to scale the axis to
+      plot.setAttribute('xDomain', withBars.length > 0 ? undefined : [0, 1]);
       plot.setAttribute('height', rowChartHeight(domain.length));
       plot.setAttribute('marginLeft', marginLeft);
       plot.update();
@@ -285,7 +287,7 @@ export interface RowChartOptions {
   view?: string;
   /** A category whose bar starts out clicked, filtering the other charts to it. */
   selected?: string;
-  /** Categories shown with a 0 when they have no bar, after the ones that do. */
+  /** Categories always shown: with a 0 when they have no bar, after the ones that do. */
   keepEmpty?: string[];
   /** Writes each category's share of all the bars after its name, as "Completed (62%)". */
   percent?: boolean;
@@ -384,7 +386,7 @@ export function rowChart(vg: VgApi, options: RowChartOptions): Element {
 
   // a y channel that names a field keeps that field's name in the query result
   fitOrderedRows(element, column, order, options.keepEmpty ?? [], options.keepOrder ?? false);
-  collapseWhenEmpty(element);
+  if (!options.keepEmpty?.length) collapseWhenEmpty(element);
   grayUntoggled(element, column, selection);
   clickRowsAsBars(element, column);
 
@@ -464,7 +466,7 @@ export function listRowChart(vg: VgApi, options: RowChartOptions) {
 
   // an expression channel is named for the channel in the query result
   fitOrderedRows(element, 'y', order, options.keepEmpty ?? [], options.keepOrder ?? false);
-  collapseWhenEmpty(element);
+  if (!options.keepEmpty?.length) collapseWhenEmpty(element);
 
   clickToFilter(element, selection, {
     categoryAt: (event) => {
@@ -502,7 +504,7 @@ interface ClickState {
 
 /**
  * Kept per selection, so a chart rebuilt over the same selection starts with the clicks of the
- * chart it replaces and replaces that chart's clause.
+ * chart it replaces.
  */
 const clickStates = new WeakMap<Selection, ClickState>();
 
@@ -537,9 +539,15 @@ function clickToFilter(element: PlotElement, selection: Selection, options: Clic
       }),
     );
 
-  // the rebuilt chart's own marks replace the old chart's in the clause, so it isn't filtered by it
+  // A rebuilt chart first draws filtered by the old chart's clause. It publishes its own, then
+  // clears the old one: Mosaic doesn't redraw a chart for its own clause, but does for the clear.
   if (state.selected.length > 0) {
-    afterFirstDraw(element, publish);
+    takeOverFilter(element, () => {
+      const replaced = state.source;
+      state.source = {};
+      publish();
+      selection.update(options.clause(undefined, { source: replaced, clients: new Set() }));
+    });
   }
 
   const paint = grayUnselected(element, options.categoryOf, () => state.selected);
@@ -761,6 +769,7 @@ export interface MonthChartOptions {
   key: string;
   filters: ReportFilters;
   width: number;
+  /** Not counting the room for the value labels, which the chart adds. */
   height: number;
   /** Every month in the report's range, from monthRange(). */
   months: string[];
@@ -790,7 +799,9 @@ export function monthChart(vg: VgApi, options: MonthChartOptions) {
     return new Date(start.getTime() + 14 * 24 * 60 * 60 * 1000);
   };
 
-  const marks = [
+  const valueLabels = monthValueLabels(bandWidth);
+
+  const element = vg.plot(
     vg.rectY(source(vg, 'month', filters, options.measure), {
       x: vg.bin('encounter_date', { interval: 'month' }),
       y: value(),
@@ -798,22 +809,14 @@ export function monthChart(vg: VgApi, options: MonthChartOptions) {
       insetLeft: 1,
       insetRight: 1,
     }),
-  ];
-
-  if (showValueLabels(bandWidth)) {
-    marks.push(
-      vg.text(source(vg, 'month', filters, options.measure), {
-        x: vg.sql`date_trunc('month', encounter_date) + INTERVAL 14 DAY`,
-        y: value(),
-        text: valueLabel(vg, options.measure ?? 'encounters'),
-        dy: -8,
-        fill: 'black',
-      }),
-    );
-  }
-
-  const element = vg.plot(
-    ...marks,
+    vg.text(source(vg, 'month', filters, options.measure), {
+      x: vg.sql`date_trunc('month', encounter_date) + INTERVAL 14 DAY`,
+      y: value(),
+      text: valueLabel(vg, options.measure ?? 'encounters'),
+      fill: 'black',
+      fontSize: valueLabels.fontSize,
+      ...(valueLabels.vertical ? { rotate: -90, textAnchor: 'start', dy: -4 } : { dy: -8 }),
+    }),
     vg.xScale('utc'),
     vg.xDomain(first ? [monthStart(first), end] : []),
     vg.xTicks(ticks.map((tick) => tickDate(tick.key))),
@@ -824,9 +827,9 @@ export function monthChart(vg: VgApi, options: MonthChartOptions) {
     vg.yTicks(wholeNumberTicks(5)),
     vg.yTickFormat(formatWholeNumber),
     vg.yNice(true),
-    vg.yInsetTop(14),
+    vg.yInsetTop(valueLabels.height),
     vg.width(width),
-    vg.height(height),
+    vg.height(height + valueLabels.height),
     vg.marginTop(COLUMN_CHART_MARGIN_TOP),
     vg.marginLeft(marginLeft),
     vg.marginRight(marginRight),

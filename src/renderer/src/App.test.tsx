@@ -279,6 +279,56 @@ describe('App page navigation', () => {
       expect(container.querySelector('#choose-user-header')).toBeInTheDocument();
     });
 
+    describe('demo mode', () => {
+      const pressCtrlD = () =>
+        act(async () => {
+          fireEvent.keyDown(document.body, { key: 'd', ctrlKey: true });
+        });
+
+      const click = (text: string) =>
+        act(async () => {
+          fireEvent.click(screen.getByText(text));
+        });
+
+      it("Ctrl-D shows Caryn only the team's reports, and again brings the rest back", async () => {
+        setupMocks({ rootPath: '/some/path', username: 'lindce2' });
+        vi.mocked(window.trackingTool.showOpenDialog).mockResolvedValue({
+          canceled: false,
+          filePaths: ['/some/path/lindce2'],
+        });
+        vi.mocked(window.trackingTool.fsExists).mockResolvedValue(true);
+        await renderApp();
+        await click('Choose a Directory');
+        await click('Reports');
+        await click('Supervisory Report');
+
+        await pressCtrlD();
+
+        const names = () =>
+          Array.from(document.querySelectorAll('#report-navigation .navigation-button')).map(
+            (button) => button.textContent,
+          );
+        expect(names()).toEqual(['Interactive Report', 'Other Report', 'Annual Goal Report']);
+        // the Supervisory Report was open
+        expect(screen.getByText('Interactive Report')).toHaveClass('active');
+        expect(screen.queryByText('Log')).not.toBeInTheDocument();
+
+        await pressCtrlD();
+        expect(names()).toHaveLength(8);
+        expect(screen.getByText('Log')).toBeInTheDocument();
+      });
+
+      it('does nothing for anyone else', async () => {
+        setupMocks({ rootPath: '/some/path', username: 'johnss1' });
+        await renderApp();
+        await click('Reports');
+
+        await pressCtrlD();
+
+        expect(screen.getByText('Supervisory Report')).toBeInTheDocument();
+      });
+    });
+
     it('non-admin does not see restricted reports', async () => {
       // 'testuser' is not in canSeeReporting or canSeeAuditReport
       setupMocks({ rootPath: '/some/path', username: 'testuser' });

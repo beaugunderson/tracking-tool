@@ -98,6 +98,20 @@ it('requires a date once psychosocial completed is checked', async () => {
   });
 });
 
+it('marks psychosocial completed until it is checked, without stopping a save', async () => {
+  const onComplete = await renderForm(savedEncounter());
+  const field = () => checkbox().closest('.field');
+
+  expect(field()).toHaveClass('needs-attention');
+  await toggle();
+  expect(field()).not.toHaveClass('needs-attention');
+  await toggle();
+  expect(field()).toHaveClass('needs-attention');
+
+  await save();
+  await waitFor(() => expect(onComplete).toHaveBeenCalledWith());
+});
+
 it('rejects a psychosocial date in the future', async () => {
   await renderForm(savedEncounter());
 

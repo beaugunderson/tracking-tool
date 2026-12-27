@@ -2,16 +2,38 @@ div.mosaic-chart {
   float: left;
 }
 
-/* four equal columns; the social worker chart fills the last one beside three rows */
+/*
+ * Four equal columns; the social worker chart fills the last one beside the others. It also spans
+ * a last row that holds nothing, which takes up any height it has beyond theirs, so a long list
+ * of social workers doesn't space out the charts beside it.
+ */
 .chart-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(4, auto) 1fr;
   align-items: start;
 }
 
 .chart-grid > #user-chart {
   grid-column: 4;
+  grid-row: 1 / span 5;
+}
+
+/* the Other report's: two rows of two charts, and the social worker chart */
+.chart-grid.three-columns {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, auto) 1fr;
+}
+
+.chart-grid.three-columns > #user-chart {
+  grid-column: 3;
   grid-row: 1 / span 3;
+}
+
+/* charts one above another in half the report's width */
+.chart-stack {
+  float: left;
+  width: 50%;
 }
 
 /* Transplant and LEP patients, side by side in a chart's place */
@@ -20,12 +42,24 @@ div.mosaic-chart {
   margin: 1.5em 1em 0 0;
 }
 
+/* the encounter types, under their own title */
+.ui.statistics.report-stats.type-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75em;
+  margin: 0.5em 1em 0 0;
+}
+
 /* equal columns that wrap as the window narrows; long labels wrap inside their own column */
 .ui.statistics.report-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 1em 1.5em;
   margin: 1em 0 0.75em;
+}
+
+/* Semantic's float clearing, which a grid would give a column of its own at the right */
+.ui.statistics.report-stats::after {
+  display: none;
 }
 
 /* the measure buttons and Reset filters, on one line under the totals */

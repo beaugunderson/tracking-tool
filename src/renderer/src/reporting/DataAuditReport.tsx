@@ -16,6 +16,7 @@ import { REPEAT_THRESHOLD, sameDayRepeats } from './repeat-encounters';
 import { sortBy } from 'lodash';
 import { transform } from './load-encounters';
 import { usernameToName } from '../../../shared/usernames';
+import { VersionsTable } from './VersionsTable';
 
 function formatEncounterDate(date: string) {
   const parsed = parseDate(date);
@@ -120,7 +121,9 @@ export class DataAuditReport extends React.Component<DataAuditReportProps, DataA
 
     return (
       <>
-        {/* first, since the abnormal entries below can run to many pages */}
+        {/* these come first, since the abnormal entries below can run to many pages */}
+        <VersionsTable />
+
         <h2>
           {repeats.length} {repeats.length === 1 ? 'day' : 'days'} a social worker logged one
           patient {REPEAT_THRESHOLD} or more times
